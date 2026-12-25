@@ -94,6 +94,32 @@ static const char MAIN_DFN[] =
 
 static double tmi(int i) { return -9000.25 + 10.5 * i; }
 
+/* What the metadata says under a name, or "" for nothing. */
+static const char *told(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static void is(const char *got, const char *want)
+{
+    if (!got) got = "nothing";
+    if (strcmp(got, want) != 0) printf("  said: %s\n  not:  %s\n", got, want);
+    CHECK(strcmp(got, want) == 0);
+}
+
+/* What is said of the feature a point is in. */
+static const char *said(const gty_vector *v, int64_t point)
+{
+    const char *s = gty_vector_said_at(v, point);
+
+    return s ? s : "";
+}
+
 /* Three lines of eight, with values that touch: TMI fills its nine columns
    from the letters before it, and is null at 5; reading 9 has no easting. */
 static size_t main_dat(char *out, int n)
@@ -159,6 +185,16 @@ static void test_reading(void)
         CHECK(v->feat[1].id == 10020 && v->feat[1].first == 8 &&
               v->feat[1].n == 8);
         CHECK(!r->crs[0] && !r->has_proj);
+        is(told(r, "COMM"), "a survey of 1000 2000 3000");
+        is(told(r, "FID"), "NAME=Fiducial");
+        is(told(r, "COND[3]"), "NULL=-1.0E+00,UNITS=S/m");
+        is(told(r, "text fields"), "TYPE");
+        is(told(r, "END"), "");
+        is(gty_meta_unit_of(r->meta, t), "nT");
+        is(gty_meta_unit_of(r->meta, c2), "S/m");
+        CHECK(gty_meta_unit_of(r->meta, channel(v, "FID")) == NULL);
+        /* It changes along each line, so it is not the line's to say. */
+        is(said(v, 0), "");
         CHECK(r->nbeside == 2 && strstr(r->beside[0], p ? ".dfn" : ".dat"));
         gty_raster_close(r);
     }
@@ -179,6 +215,59 @@ static void test_reading(void)
             gty_raster_close(r);
         }
     }
+}
+
+/* Words of a line where they are the same all along it, and of each reading
+   where there are no lines. */
+static void test_words(void)
+{
+    static const char LINED[] =
+        "DEFN 1 ST=RECD,RT=;LINE:I4:NAME=Line; HOLE:A3; X:F4.0; Y:F4.0;"
+        " V:F4.0:a UNITed kingdom,UNIT = m ,x\n"
+        "PROJ: ours\n"
+        "DEFN ST=RECD,RT=INFO;RT:A4;MORE:A20\n"
+        "DEFN 2 ST=RECD,RT=;END DEFN\n";
+    static const char LOOSE[] =
+        "DEFN 1 ST=RECD,RT=;HOLE:A3; X:F4.0; Y:F4.0; V:F4.0\n"
+        "DEFN 2 ST=RECD,RT=;END DEFN\n";
+    char        err[512];
+    gty_raster *r;
+
+    gty_test_group("gdf: the columns of letters");
+    puts_to(DFN, LINED);
+    puts_to(DAT, "COMMtouching\nINFO more: of it\n"
+                 "   1 DD   1   1   5\n   1 DD   2   1   6\n"
+                 "   1 DD   3   1   7\n   2 A1   1   2   8\n"
+                 "   2 A2   2   2   9\n   2 A2   3   2   3\n");
+    r = load(DAT, err);
+    CHECK(r != NULL);
+    if (r) {
+        gty_vector *v = gty_raster_vector(r);
+
+        CHECK(v->nfeat == 2);
+        is(said(v, 0), "HOLE=DD");
+        is(said(v, 3), "");
+        is(told(r, "COMM"), "touching");
+        is(told(r, "INFO"), "more: of it");
+        is(told(r, "PROJ"), "ours");
+        is(gty_meta_unit_of(r->meta, channel(v, "V")), "m");
+        gty_raster_close(r);
+    } else printf("  said: %s\n", err);
+    puts_to(DFN, LOOSE);
+    puts_to(DAT, " DD   1   1   5\n EE   2   1   6\n      3   1   7\n"
+                 " A1   1   2   8\n");
+    r = load(DAT, err);
+    CHECK(r != NULL);
+    if (r) {
+        gty_vector *v = gty_raster_vector(r);
+
+        CHECK(v->nfeat == 4 && v->npts == 4 && !v->lines);
+        is(said(v, 0), "HOLE=DD");
+        is(said(v, 1), "HOLE=EE");
+        is(said(v, 2), "");
+        is(said(v, 3), "HOLE=A1");
+        gty_raster_close(r);
+    } else printf("  said: %s\n", err);
 }
 
 static void test_types(void)
@@ -500,6 +589,7 @@ static void test_damage(void)
 void gty_tests_gdf(void)
 {
     test_reading();
+    test_words();
     test_types();
     test_disagreement();
     test_places();

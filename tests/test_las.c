@@ -276,6 +276,171 @@ static void test_thinning(void)
     "\"North American Vertical Datum 1988\",2005],UNIT[\"US survey foot\"," \
     "0.304800609601219],AUTHORITY[\"EPSG\",\"6360\"]]]"
 
+/* What the metadata says under a name, or "" for nothing. */
+static const char *told(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static void is(const char *got, const char *want)
+{
+    if (!got) got = "nothing";
+    if (strcmp(got, want) != 0) printf("  said: %s\n  not:  %s\n", got, want);
+    CHECK(strcmp(got, want) == 0);
+}
+
+static void evlr(image *m, const char *user, int id, const void *body, int len)
+{
+    uint8_t *p = m->b + m->n;
+
+    if (!m->b[243]) p64(m->b + 235, m->n);
+    m->b[243]++;
+    memcpy(p + 2, user, strlen(user));
+    p16(p + 18, (unsigned)id);
+    p64(p + 20, (uint64_t)len);
+    memcpy(p + 28, "a long record", 13);
+    memcpy(p + 60, body, (size_t)len);
+    m->n += 60 + (size_t)len;
+}
+
+static void test_metadata(void)
+{
+    static image m;
+    char         err[512];
+    gty_raster  *r;
+    gty_vector  *v;
+    uint8_t      extra[192], names[32], keys[24];
+    int          i;
+
+    gty_test_group("las: the header and the records");
+    header(&m, 2, 1, 5);
+    p16(m.b + 4, 42);
+    p16(m.b + 6, 1);
+    p32(m.b + 8, 0x12345678);
+    p16(m.b + 12, 0x9abc);
+    p16(m.b + 14, 0xdef0);
+    for (i = 0; i < 8; i++) m.b[16 + i] = (uint8_t)(0x10 + i);
+    /* All thirty-two bytes, with no NUL to end them. */
+    memcpy(m.b + 26, "A SENSOR WITH A THIRTY-TWO NAME!", 32);
+    memcpy(m.b + 58, "a program", 9);
+    p16(m.b + 90, 45);
+    p16(m.b + 92, 2019);
+    p32(m.b + 111, 3);
+    p32(m.b + 119, 2);
+    pdbl(m.b + 163, -0.0);
+    for (i = 0; i < 6; i++) pdbl(m.b + 179 + 8 * i, i + 0.5);
+    memset(names, 0, sizeof names);
+    names[0] = 2;  memcpy(names + 1, "Ground", 6);
+    names[16] = 9; memcpy(names + 17, "Water", 5);
+    vlr(&m, "LASF_Spec", 0, names, 32);
+    vlr(&m, "LASF_Spec", 3, "flown twice", 12);
+    memset(extra, 0, sizeof extra);
+    extra[2] = 9;
+    memcpy(extra + 4, "pulse width", 11);
+    memcpy(extra + 160, "in ns", 5);
+    vlr(&m, "LASF_Spec", 4, extra, 192);
+    vlr(&m, "ours", 9, "\001\002\003", 3);
+    vlr(&m, "ours", 10, "<a><b>deep</b></a>", 18);
+    points(&m, 1, 5, 0);
+    r = load(&m, 0, err);
+    CHECK(r != NULL);
+    if (!r) { printf("  said: %s\n", err); return; }
+    is(told(r, "File Source ID"), "42");
+    is(told(r, "Global Encoding"), "0x0001, adjusted standard GPS time");
+    is(told(r, "GUID"), "12345678-9abc-def0-1011-121314151617");
+    is(told(r, "System Identifier"), "A SENSOR WITH A THIRTY-TWO NAME!");
+    is(told(r, "Generating Software"), "a program");
+    is(told(r, "File Creation"), "day 45 of 2019");
+    is(told(r, "Scale"), "0.01 0.02 0.5");
+    is(told(r, "Offset"), "500000 0 100");
+    is(told(r, "Max"), "0.5 2.5 4.5");
+    is(told(r, "Min"), "1.5 3.5 5.5");
+    is(told(r, "Points by Return"), "3 of return 1, 2 of return 3");
+    is(told(r, "record"), "LASF_Spec 0, 32 bytes");
+    is(told(r, "class 2"), "Ground");
+    is(told(r, "class 9"), "Water");
+    is(told(r, "LASF_Spec 3"), "flown twice");
+    is(told(r, "extra bytes/pulse width"), "float32, in ns, not drawn");
+    is(told(r, "ours 9"), "");
+    is(told(r, "b"), "deep");
+    v = gty_raster_vector(r);
+    is(gty_meta_unit_of(r->meta, 5), "s");
+    CHECK(gty_meta_unit_of(r->meta, 0) == NULL && v->nfields == 6);
+    gty_raster_close(r);
+
+    /* 1.4 counts fifteen returns in eight bytes each, and may keep records
+       after the points. */
+    header(&m, 4, 6, 5);
+    p64(m.b + 255 + 8 * 6, 5);
+    p32(m.b + 111, 99);
+    points(&m, 6, 5, 0);
+    evlr(&m, "LASF_Spec", 3, "at the end", 10);
+    r = load(&m, 0, err);
+    CHECK(r != NULL);
+    if (r) {
+        is(told(r, "Points by Return"), "5 of return 7");
+        is(told(r, "record"), "LASF_Spec 3, 10 bytes: a long record");
+        is(told(r, "LASF_Spec 3"), "at the end");
+        gty_raster_close(r);
+    }
+
+    /* The heights' own unit, by key and by name. */
+    header(&m, 2, 0, 5);
+    memset(keys, 0, sizeof keys);
+    p16(keys, 1); p16(keys + 2, 1); p16(keys + 6, 2);
+    p16(keys + 8, 4096);  p16(keys + 12, 1); p16(keys + 14, 5703);
+    p16(keys + 16, 4099); p16(keys + 20, 1); p16(keys + 22, 9002);
+    vlr(&m, "LASF_Projection", 34735, keys, 24);
+    points(&m, 0, 5, 0);
+    r = load(&m, 0, err);
+    CHECK(r != NULL);
+    if (r) {
+        is(told(r, "vertical system"), "EPSG:5703");
+        is(gty_meta_unit_of(r->meta, 0), "ft");
+        gty_raster_close(r);
+    }
+    header(&m, 4, 6, 5);
+    p16(m.b + 6, 16);
+    vlr(&m, "LASF_Projection", 2112,
+        "COMPD_CS[\"ours\"," UTM11 "]" NAVD88FT,
+        (int)strlen("COMPD_CS[\"ours\"," UTM11 "]" NAVD88FT));
+    points(&m, 6, 5, 0);
+    r = load(&m, 0, err);
+    CHECK(r != NULL);
+    if (r) {
+        is(told(r, "vertical system"), "NAVD88 height (ftUS)");
+        is(gty_meta_unit_of(r->meta, 0), "US survey foot");
+        is(told(r, "WKT"), "");
+        gty_raster_close(r);
+    }
+
+    /* Hundreds of records are counted, not listed. */
+    header(&m, 2, 0, 5);
+    for (i = 0; i < 43; i++) vlr(&m, "many", i, "x", 1);
+    points(&m, 0, 5, 0);
+    r = load(&m, 0, err);
+    CHECK(r != NULL);
+    if (r) {
+        is(told(r, "records not listed"), "3");
+        is(told(r, "many 39"), "x");
+        is(told(r, "many 40"), "");
+        gty_raster_close(r);
+    }
+
+    /* libLAS's own record, where there is no other. */
+    header(&m, 2, 0, 5);
+    vlr(&m, "liblas", 2112, UTM11 "]", (int)strlen(UTM11 "]"));
+    points(&m, 0, 5, 0);
+    r = load(&m, 0, err);
+    CHECK(r && r->has_proj);
+    gty_raster_close(r);
+}
+
 static void test_crs(void)
 {
     static image m;
@@ -473,6 +638,7 @@ void gty_tests_las(void)
 {
     test_formats();
     test_thinning();
+    test_metadata();
     test_crs();
     test_refusals();
     test_damage();

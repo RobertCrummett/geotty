@@ -1,4 +1,5 @@
 SOURCE = 'src/data/gpkg.c'
+SUITE = 'gpkg'
 MUTATIONS = [
     ('a height read as part of the next position',
      'if (t >= 1000) w->dims = t >= 3000 ? 4 : 3;',
@@ -31,4 +32,21 @@ MUTATIONS = [
     ('the file watched under the name of its layer',
      'r->path_len = cut;',
      'r->path_len = 0;'),
+
+    # What the format says besides positions and numbers.
+    ("another layer's document given as this one's",
+     'if (q->doc[i] == id && !q->ours[i]) return 0;',
+     ';'),
+    ("another layer's columns described",
+     'text(&v[q->c[0]], name, sizeof name);\n    if (!gty_sqlite_same(name, q->layer)) return 0;\n    text(&v[q->c[1]], column',
+     'text(&v[q->c[0]], name, sizeof name);\n    text(&v[q->c[1]], column'),
+    ('the words of a row not said',
+     'if (g->s.nfeat > feat) say_row(g, v, feat);',
+     ''),
+    ("an identifier that is the table's name repeated",
+     'if (strcmp(id, name) != 0) tell',
+     'tell'),
+    ('optional measures said to be there',
+     'v[q->c[2 + i]].i == 1;',
+     'v[q->c[2 + i]].i >= 0;'),
 ]

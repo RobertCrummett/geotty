@@ -24,6 +24,10 @@ struct gty_raster;
    columns are not known until the last row.  The same bound as that one. */
 #define GTY_TEXT_MAX (512u * 1024u * 1024u)
 
+/* The names of the columns that were words, as "NAME, STATE".  As many as an
+   entry of the metadata can show. */
+#define GTY_VB_NAMES 900
+
 typedef struct {
     double       *x, *y;
     float        *z;            /* a height per point, NaN where none */
@@ -45,6 +49,19 @@ typedef struct {
     int32_t       rec;
     int           in_path;
     int           too_big;
+
+    gty_meta     *meta;         /* a reader adds to this directly */
+
+    /* What the words of each record say, as key NUL value NUL one after
+       another, and which features each stretch of it is about.  Kept beside
+       the features and not in them, because a record's words may come before
+       the first of its shapes. */
+    char         *words;
+    size_t        wlen, wcap, wrec;
+    struct { int64_t from, to; size_t at, end; } *said;
+    int64_t       nsaid, saidcap;
+    int64_t       rec_feat;     /* the first feature of the record */
+    char          texts[GTY_VB_NAMES], over[GTY_VB_NAMES];
 } gty_vecbuild;
 
 void gty_vb_free(gty_vecbuild *b);
@@ -64,6 +81,13 @@ int  gty_vb_field(gty_vecbuild *b, const char *name);
    just given. */
 void gty_vb_set(gty_vecbuild *b, int field, double v);
 void gty_vb_set_last(gty_vecbuild *b, int field, double v);
+
+/* What a field that is not a number says of the record being read. */
+void gty_vb_say(gty_vecbuild *b, const char *key, const char *value, size_t n);
+
+/* A value whose kind the file does not state: a number for the field of this
+   name, or words. */
+void gty_vb_value(gty_vecbuild *b, const char *name, const char *s, size_t n);
 
 void gty_vb_end_record(gty_vecbuild *b);
 
@@ -89,5 +113,26 @@ int gty_text_number(const char *s, size_t n, double *out);
 /* The number at the front of [p, end), and where it stops; p if there is
    none.  `end` must be readable. */
 const char *gty_text_scan_number(const char *p, const char *end, double *out);
+
+/* ---------------------------------------- for any reader with a table in it */
+
+/* One line of it: markup taken out, blanks and line breaks run together. */
+size_t gty_text_clean(char *out, size_t outsz, const char *s, size_t n);
+
+/* Adds a name to "a, b, c", once, if it fits whole. */
+void gty_text_list(char *list, size_t size, const char *name);
+
+/* Is all of this a unit of measurement?  Told by its parts, which are few. */
+int  gty_text_is_unit(const char *s, size_t n);
+
+/* The unit in the brackets a column's name ends with -- "mag (nT)",
+   "alt [m]" -- or 0 when what is in them is something else, as it is in
+   "Easting (MGA56)" and "Potassium (K)". */
+int  gty_text_unit(const char *name, size_t n, char *out, size_t outsz);
+
+/* Is this field the one that says what a thing is called?  It is given first,
+   whatever its place in the table: what is shown of a feature is cut at its
+   end. */
+int  gty_text_is_name(const char *key);
 
 #endif /* GTY_VECBUILD_H */

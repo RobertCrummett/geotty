@@ -237,13 +237,82 @@ static void track_point(gty_vecbuild *b, const char *p, const char *end)
     if (n >= 2) gty_vb_vertex(b, v[0], v[1], v[2]);
 }
 
+/* What an element is to the words inside it.  A <name> is a placemark's, the
+   document's or a style's by what it stands in and by nothing else. */
+enum { W_OTHER, W_DOCUMENT, W_FOLDER, W_MARK, W_LINK, W_OVERLAY, W_AUTHOR,
+       W_TIME, W_TRACK, W_DATA };
+#define W_DEEP 64
+
+static int holds(const gty_xml *x, int parent)
+{
+    static const struct { const char *name; int is; } H[] = {
+        { "Document", W_DOCUMENT },      { "Folder", W_FOLDER },
+        { "Placemark", W_MARK },         { "NetworkLink", W_LINK },
+        { "GroundOverlay", W_OVERLAY },  { "ScreenOverlay", W_OVERLAY },
+        { "PhotoOverlay", W_OVERLAY },   { "author", W_AUTHOR },
+        { "Track", W_TRACK },            { "Data", W_DATA },
+        { "SimpleField", W_DATA }
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof H / sizeof H[0]; i++)
+        if (gty_xml_is(x, H[i].name)) return H[i].is;
+    if (parent == W_MARK && (gty_xml_is(x, "TimeStamp") ||
+                             gty_xml_is(x, "TimeSpan"))) return W_TIME;
+    if (parent == W_LINK && (gty_xml_is(x, "Link") || gty_xml_is(x, "Url")))
+        return W_LINK;
+    return W_OTHER;
+}
+
+static int is_words(const gty_xml *x)
+{
+    static const char *const W[] = {
+        "name", "description", "Snippet", "snippet", "address", "phoneNumber",
+        "when", "begin", "end", "href", "uri", "email", "displayName"
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof W / sizeof W[0]; i++)
+        if (gty_xml_is(x, W[i])) return 1;
+    return 0;
+}
+
+/* The words of the element just closed, to whatever they are about. */
+static void tell(gty_vecbuild *b, const gty_xml *x, int parent,
+                 const char *field, const char *said)
+{
+    static const char *const OF[] = {
+        0, "", "Folder/", 0, "NetworkLink/", "Overlay/", "author/", 0, 0, 0
+    };
+    char key[96], clean[GTY_META_MAXVALUE + 100];
+
+    if (parent == W_MARK || parent == W_TIME) {
+        gty_utf8_copy(key, sizeof key, x->s, x->n);
+        gty_vb_say(b, key, said, strlen(said));
+        return;
+    }
+    gty_text_clean(clean, sizeof clean, said, strlen(said));
+    if (parent == W_DATA) {
+        if (!field[0] || !gty_xml_is(x, "displayName")) return;
+        snprintf(key, sizeof key, "%s/displayName", field);
+        gty_meta_add(&b->meta, key, clean);
+    } else if (OF[parent]) {
+        snprintf(key, sizeof key, "%s%.*s", OF[parent],
+                 (int)GTY_MIN(x->n, 60), x->s);
+        gty_meta_add(&b->meta, key, clean);
+    }
+}
+
 gty_raster *gty_kml_open(const char *path, char *err, int errsz)
 {
     gty_vecbuild b;
     gty_xml      x;
     const char  *text = NULL;
     char        *buf, note[64] = "";
-    char         name[64] = "", value[64] = "";
+    char         name[64] = "", value[256] = "";
+    char         said[2000] = "", since[40] = "", until[40] = "";
+    uint8_t      in[W_DEEP];
+    int          d = 0, parent, hear = 0, in_mark = 0;
     size_t       len;
     int          kind = NOTHING, in_coords = 0, in_coord = 0, in_value = 0;
     int          tok, zipped, links = 0;
@@ -263,6 +332,12 @@ gty_raster *gty_kml_open(const char *path, char *err, int errsz)
     gty_xml_init(&x, text, len);
     while ((tok = gty_xml_next(&x)) != GTY_XML_END) {
         if (tok == GTY_XML_TEXT) {
+            /* CDATA is copied as it is.  A description is a web page and there
+               may be a hundred thousand: a letter at a time was a fifth of
+               the time a 440 MB one took to open. */
+            if (hear && x.raw && !said[0])
+                gty_utf8_copy(said, sizeof said, x.s, x.n);
+            else if (hear) gty_xml_text(&x, said, sizeof said);
             if (in_coords && kind != NOTHING)
                 coordinates(&b, x.s, x.s + x.n, kind);
             else if (in_coord)
@@ -270,6 +345,12 @@ gty_raster *gty_kml_open(const char *path, char *err, int errsz)
             else if (in_value)
                 gty_xml_text(&x, value, sizeof value);
         } else if (tok == GTY_XML_OPEN) {
+            parent = d > 0 && d <= W_DEEP ? in[d - 1] : W_OTHER;
+            if (d < W_DEEP) in[d] = (uint8_t)holds(&x, parent);
+            d++;
+            hear = is_words(&x);
+            said[0] = 0;
+            if (gty_xml_is(&x, "Placemark")) in_mark = 1;
             if (gty_xml_is(&x, "Point")) kind = POINT;
             else if (gty_xml_is(&x, "LineString") ||
                      gty_xml_is(&x, "LinearRing") ||
@@ -282,7 +363,7 @@ gty_raster *gty_kml_open(const char *path, char *err, int errsz)
             /* The two ways a placemark carries data: <Data name="x"> with a
                <value> in it, and <SimpleData name="x">.  Neither says what
                it holds where it stands, so a value that is a number is one. */
-            else if (gty_xml_is(&x, "Data"))
+            else if (gty_xml_is(&x, "Data") || gty_xml_is(&x, "SimpleField"))
                 gty_xml_attr(&x, "name", name, sizeof name);
             else if (gty_xml_is(&x, "SimpleData")) {
                 gty_xml_attr(&x, "name", name, sizeof name);
@@ -295,6 +376,21 @@ gty_raster *gty_kml_open(const char *path, char *err, int errsz)
             }
             else if (gty_xml_is(&x, "NetworkLink")) links++;
         } else {
+            if (d > 0) d--;
+            parent = d > 0 && d <= W_DEEP ? in[d - 1] : W_OTHER;
+            if (hear && parent == W_TRACK) {
+                /* A time to a point, and a line has one thing to say. */
+                if (!since[0]) gty_utf8_copy_str(since, sizeof since, said);
+                gty_utf8_copy_str(until, sizeof until, said);
+            } else if (hear) {
+                tell(&b, &x, parent, name, said);
+            }
+            hear = 0;
+            if (gty_xml_is(&x, "Track") && since[0]) {
+                snprintf(said, sizeof said, "%s to %s", since, until);
+                gty_vb_say(&b, "when", said, strlen(said));
+                since[0] = 0;
+            }
             if (gty_xml_is(&x, "coordinates")) in_coords = 0;
             else if (gty_xml_is(&x, "coord")) in_coord = 0;
             else if (gty_xml_is(&x, "Point") || gty_xml_is(&x, "LineString") ||
@@ -302,18 +398,24 @@ gty_raster *gty_kml_open(const char *path, char *err, int errsz)
                 kind = NOTHING;
             else if (in_value && (gty_xml_is(&x, "value") ||
                                   gty_xml_is(&x, "SimpleData"))) {
-                double d;
-
-                if (name[0] && gty_text_number(value, strlen(value), &d))
-                    gty_vb_set(&b, gty_vb_field(&b, name), d);
+                /* The document has data of its own, and it is not the first
+                   placemark's. */
+                if (name[0] && in_mark)
+                    gty_vb_value(&b, name, value, strlen(value));
+                else if (name[0])
+                    gty_meta_add(&b.meta, name, value);
                 in_value = 0;
                 name[0] = 0;
             }
-            else if (gty_xml_is(&x, "Data")) name[0] = 0;
-            else if (gty_xml_is(&x, "Placemark")) gty_vb_end_record(&b);
+            else if (gty_xml_is(&x, "Data") || gty_xml_is(&x, "SimpleField"))
+                name[0] = 0;
+            else if (gty_xml_is(&x, "Placemark")) {
+                gty_vb_end_record(&b);
+                in_mark = 0;
+            }
         }
     }
-    if (b.npts > b.rec_first) gty_vb_end_record(&b);
+    gty_vb_end_record(&b);
     if (x.cut)
         snprintf(note, sizeof note, "cut short at byte %lld",
                  (long long)(x.start - text));

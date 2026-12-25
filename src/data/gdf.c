@@ -50,6 +50,7 @@
 #include <string.h>
 
 #include "data/raster.h"
+#include "data/vecbuild.h"
 #include "data/vector.h"
 #include "data/xyz.h"
 #include "platform/platform.h"
@@ -67,7 +68,7 @@
 
 typedef struct {
     char   name[GTY_VEC_NAMELEN];
-    char   note[160];             /* everything after the format            */
+    char   note[256];             /* everything after the format            */
     int    off, width;
     char   kind;                  /* A D E F G I L, or X for a gap          */
     int    elem, repeat;          /* this one of how many                   */
@@ -93,7 +94,12 @@ typedef struct {
     int     lonlat;
     int     gda94, gda2020;       /* named anywhere in the file             */
     char    system[64];           /* from a PROJ record                     */
+    gty_meta *meta;               /* the records that are not readings      */
+    int     remarks;
 } defn;
+
+/* Remarks kept, from the two files together.  They stand at the top. */
+#define REMARKS 200
 
 /* ------------------------------------------------------- text, any case */
 
@@ -402,7 +408,70 @@ static void defn_free(defn *d)
     int i;
 
     for (i = 0; i < d->nt; i++) free(d->t[i].col);
+    gty_meta_free(d->meta);
     memset(d, 0, sizeof *d);
+}
+
+/* A record that is not a reading, by the name it begins with. */
+static void remark(defn *d, const char *s, size_t n)
+{
+    char   key[16];
+    size_t k = 0;
+
+    trim(&s, &n);
+    while (k < n && k + 1 < sizeof key && s[k] != ' ' && s[k] != '\t' &&
+           s[k] != ':' && s[k] != ';') { key[k] = s[k]; k++; }
+    key[k] = 0;
+    /* COMM is four characters, and what follows may touch it. */
+    if (n >= 4 && (memcmp(s, "COMM", 4) == 0 || memcmp(s, "PROJ", 4) == 0))
+        key[k = 4] = 0;
+    if (!k || d->remarks >= REMARKS) return;
+    d->remarks++;
+    for (s += k, n -= k; n && strchr(" \t:;", *s); s++, n--) { }
+    gty_meta_addn(&d->meta, key, s, n);
+}
+
+/* UNIT=m, UNITS = m, UNIT:metres.  Not the word in a sentence, which has
+   neither sign after it. */
+static void note_unit(char *out, size_t outsz, const char *note)
+{
+    const char *p = note, *e;
+
+    out[0] = 0;
+    while ((p = find_ci(p, strlen(p), "UNIT")) != NULL) {
+        p += 4;
+        if (lower(*p) == 's') p++;
+        while (*p == ' ') p++;
+        if (*p != '=' && *p != ':') continue;
+        for (p++; *p == ' '; p++) { }
+        for (e = p; *e && !strchr(",:;", *e); e++) { }
+        gty_utf8_copy(out, outsz, p, (size_t)(e - p));
+        return;
+    }
+}
+
+/* Every column in the definition's own words, the position and the letters
+   among them: the names alone are often eight characters. */
+static void describe(const rectype *t, gty_meta **m)
+{
+    int i;
+
+    for (i = 0; i < t->ncol; i++) {
+        const column *c = &t->col[i];
+        const char   *s = c->note;
+        size_t        n;
+        char          key[GTY_VEC_NAMELEN + 16];
+
+        if (c->elem != 1 || c->kind == 'X') continue;
+        s += strspn(s, " :,");
+        n = strlen(s);
+        trim(&s, &n);
+        if (c->repeat > 1)
+            snprintf(key, sizeof key, "%s[%d]", c->name, c->repeat);
+        else
+            snprintf(key, sizeof key, "%s", c->name);
+        gty_meta_addn(m, key, s, n);
+    }
 }
 
 /* Returns 0, or -1 with the reason. */
@@ -426,6 +495,9 @@ static int defn_parse(defn *d, const char *s, size_t n, const char *path,
         if (e - p < 4 || memcmp(p, "DEFN", 4) != 0) {
             /* A PROJ record is often left here rather than in the data. */
             note_projection(d, p, (size_t)(e - p));
+            if (e - p > 4 && (memcmp(p, "COMM", 4) == 0 ||
+                              memcmp(p, "PROJ", 4) == 0))
+                remark(d, p, (size_t)(e - p));
             continue;
         }
         stop = memchr(p, ';', (size_t)(e - p));
@@ -980,6 +1052,63 @@ int gty_gdf_is_data(const char *path, const uint8_t *m, size_t n)
     return ok;
 }
 
+/* The columns of letters: a station's name, the date a line was flown. */
+#define MOST_WORDS 16
+#define WORD_LEN   64
+#define MOST_TOLD  500000         /* stations, or lines, with words kept */
+
+typedef struct { int64_t feat; int col; char s[WORD_LEN]; } told;
+
+typedef struct {
+    int     col[MOST_WORDS], n;
+    char    now[MOST_WORDS][WORD_LEN];
+    int     same[MOST_WORDS];     /* all of this line has had one word */
+    int64_t feat, ntold, cap;
+    told   *t;
+} letters;
+
+/* The feature just finished: a word that every reading of it has is the
+   feature's, and one that changes along it is not. */
+static void letters_end(letters *w)
+{
+    int i;
+
+    for (i = 0; i < w->n && w->ntold < MOST_TOLD; i++) {
+        if (!w->same[i] || !w->now[i][0]) continue;
+        if (w->ntold == w->cap) {
+            w->cap = w->cap ? 2 * w->cap : 256;
+            w->t = gty_xrealloc(w->t, (size_t)w->cap * sizeof *w->t);
+        }
+        w->t[w->ntold].feat = w->feat;
+        w->t[w->ntold].col = w->col[i];
+        memcpy(w->t[w->ntold++].s, w->now[i], WORD_LEN);
+    }
+    w->feat++;
+}
+
+static void letters_read(letters *w, const rectype *t, const layout *y,
+                         const char *s, size_t n, const word *words, int nw,
+                         int first)
+{
+    int i;
+
+    for (i = 0; i < w->n; i++) {
+        char        a[WORD_LEN];
+        size_t      m = 0;
+        const char *p = cell(&t->col[w->col[i]], y, s, n, words, nw, &m);
+
+        if (!p) m = 0;
+        else trim(&p, &m);
+        gty_utf8_copy(a, sizeof a, p ? p : "", m);
+        if (first) {
+            memcpy(w->now[i], a, sizeof a);
+            w->same[i] = 1;
+        } else if (strcmp(a, w->now[i]) != 0) {
+            w->same[i] = 0;
+        }
+    }
+}
+
 /* Channels, in the order they are kept when there are more than fit: every
    column that stands alone, then arrays from their first element.  A
    gamma-ray spectrum is 256 columns and would otherwise crowd out the
@@ -1062,7 +1191,9 @@ gty_raster *gty_gdf_open(const char *path, char *err, int errsz)
     int64_t       rows = 0, k = 0;
     int           pick[GTY_VEC_MAXFIELDS], nf, total, i, cut, same, lost = 0;
     int           have_prj;
+    letters       say;
 
+    memset(&say, 0, sizeof say);
     memset(&d, 0, sizeof d);
     memset(&l, 0, sizeof l);
 
@@ -1133,7 +1264,10 @@ gty_raster *gty_gdf_open(const char *path, char *err, int errsz)
     lines_rewind(&l);
     while (lines_next(&l, &s, &n, &cut)) {
         if (type_of(&d, s, n) == d.data) rows++;
-        else note_projection(&d, s, n);
+        else {
+            note_projection(&d, s, n);
+            remark(&d, s, n);
+        }
     }
     nf = choose(&d, pick, &total);
     if (rows > INT32_MAX ||
@@ -1152,6 +1286,10 @@ gty_raster *gty_gdf_open(const char *path, char *err, int errsz)
     }
     key = gty_xmalloc((size_t)rows * sizeof *key);
     w = gty_xmalloc((size_t)t->words * sizeof *w);
+    for (i = 0; i < t->ncol && say.n < MOST_WORDS; i++)
+        if (!is_number_kind(t->col[i].kind) && t->col[i].kind != 'X' &&
+            i != d.line && !same_ci(t->col[i].name, "RT"))
+            say.col[say.n++] = i;
 
     lines_rewind(&l);
     while (k < rows && lines_next(&l, &s, &n, &cut)) {
@@ -1178,8 +1316,18 @@ gty_raster *gty_gdf_open(const char *path, char *err, int errsz)
         for (i = 0; i < nf; i++)
             v->val[(size_t)i * (size_t)rows + (size_t)k] =
                 (float)value(&t->col[pick[i]], &y, s, n, w, nw);
+        if (say.n) {
+            /* The same change of line that group() will find. */
+            int first = k == 0 || d.line < 0 ||
+                        !(key[k] == key[k - 1] ||
+                          (isnan(key[k]) && isnan(key[k - 1])));
+
+            if (first && k) letters_end(&say);
+            letters_read(&say, t, &y, s, n, w, nw, first);
+        }
         k++;
     }
+    if (say.n && k) letters_end(&say);
     if (l.bad) {
         snprintf(err, (size_t)errsz, "%s: could not be read to its end", dat);
         goto fail;
@@ -1212,6 +1360,39 @@ gty_raster *gty_gdf_open(const char *path, char *err, int errsz)
     v->lines = d.line >= 0 && gty_runs_are_lines(v->x, v->y, key, rows);
     gty_vector_finish(v);
     v->field = first_shown(v, t, pick, nf);
+
+    /* Stations with names are a feature each, or there would be nothing to
+       say a name of.  Done after gty_vector_finish, which takes the spacing
+       of the readings from their being in a row. */
+    if (d.line < 0 && say.n) {
+        free(v->feat);
+        v->feat = gty_xmalloc((size_t)rows * sizeof *v->feat);
+        v->nfeat = rows;
+        for (k = 0; k < rows; k++) {
+            v->feat[k].first = k;
+            v->feat[k].n = 1;
+            v->feat[k].id = -1;
+        }
+    }
+    for (k = 0; k < say.ntold; k++)
+        gty_vector_say(v, say.t[k].feat, t->col[say.t[k].col].name,
+                       say.t[k].s);
+    free(say.t);
+    say.t = NULL;
+    v->meta = d.meta;
+    d.meta = NULL;
+    {
+        char names[900] = "", unit[32];
+
+        for (i = 0; i < nf; i++) {
+            note_unit(unit, sizeof unit, t->col[pick[i]].note);
+            gty_meta_unit(&v->meta, i, unit);
+        }
+        for (i = 0; i < say.n; i++)
+            gty_text_list(names, sizeof names, t->col[say.col[i]].name);
+        gty_meta_add(&v->meta, "text fields", names);
+        describe(t, &v->meta);
+    }
 
     have_prj = find_prj(prj, sizeof prj, dat, dfn);
     if (have_prj) {
@@ -1256,6 +1437,7 @@ gty_raster *gty_gdf_open(const char *path, char *err, int errsz)
     }
 
 fail:
+    free(say.t);
     gty_vector_free(v);
     lines_close(&l);
     defn_free(&d);

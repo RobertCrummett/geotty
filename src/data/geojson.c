@@ -32,8 +32,13 @@
 /* Collections inside collections.  The RFC says not to nest them at all. */
 #define MAX_DEPTH 16
 
+/* The members of a collection that the RFC does not define.  Which object they
+   are of is not known until its type is, so they are noted and then judged. */
+#define MOST_FOREIGN 32
+
 typedef struct {
     gty_vecbuild  b;
+    struct { const char *key, *val; } foreign[MOST_FOREIGN];
     const char   *text;
     const char   *bad;          /* the first place it stopped being JSON */
     const char   *crs;          /* the value of a "crs" member, or NULL */
@@ -241,6 +246,49 @@ static const char *coordinates(reader *r, const char *p, int level, int joined)
     return p;
 }
 
+/* A value that is not a number, said of the feature being read.  A list or an
+   object is given as it is written, which is short or is cut. */
+static const char *words(reader *r, const char *at, const char *key)
+{
+    char        s[400];
+    const char *p;
+
+    if (*at == '"') {
+        p = string(r, at, s, sizeof s);
+        gty_vb_say(&r->b, key, s, strlen(s));
+        return p;
+    }
+    p = skip(r, at);
+    if (!r->bad && *at != 'n') gty_vb_say(&r->b, key, at, (size_t)(p - at));
+    return p;
+}
+
+/* A foreign member: a string or a number is itself, and an object is as many
+   entries as it has members, which is how a server describes its answer. */
+static void described(reader *r, const char *key, const char *at, int depth)
+{
+    char        s[GTY_META_MAXVALUE + 8], name[96], full[200];
+    const char *p = at;
+
+    if (*at == '"') {
+        string(r, at, s, sizeof s);
+        gty_meta_add(&r->b.meta, key, s);
+    } else if (*at == '{' && depth < 3) {
+        for (at = first(r, &p, '}'); at; at = more(r, &p, '}')) {
+            at = member(r, at, name, sizeof name);
+            if (at >= r->end) return;
+            snprintf(full, sizeof full, "%.90s/%s", key, name);
+            described(r, full, at, depth + 1);
+            p = skip(r, at);
+        }
+    } else if (*at != 'n') {
+        p = skip(r, at);
+        if (!r->bad)
+            gty_meta_addn(&r->b.meta, key, at,
+                          GTY_MIN((size_t)(p - at), 4 * GTY_META_MAXVALUE));
+    }
+}
+
 static void properties(reader *r, const char *p)
 {
     const char *at;
@@ -253,8 +301,13 @@ static void properties(reader *r, const char *p)
         at = member(r, at, key, sizeof key);
         if (at >= r->end) return;
         p = gty_text_scan_number(at, r->end, &d);
-        if (p != at) gty_vb_set(&r->b, gty_vb_field(&r->b, key), d);
-        else p = skip(r, at);
+        if (p != at) {
+            int f = gty_vb_field(&r->b, key);
+
+            gty_vb_set(&r->b, f, d);
+            if (f < 0) gty_vb_say(&r->b, key, at, (size_t)(p - at));
+        }
+        else p = words(r, at, key);
     }
 }
 
@@ -277,6 +330,8 @@ static const char *thing(reader *r, const char *p, int depth)
         { "Polygon", 2, JOINED },     { "MultiPolygon", 3, JOINED },
     };
     const char *at, *coords = NULL, *parts = NULL, *geom = NULL, *props = NULL;
+    const char *id = NULL, *name;
+    int         nf = 0;
     char        type[40] = "", key[32];
     size_t      i;
 
@@ -285,6 +340,7 @@ static const char *thing(reader *r, const char *p, int depth)
     if (depth > MAX_DEPTH) return fail_at(r, p);
 
     for (at = first(r, &p, '}'); at; at = more(r, &p, '}')) {
+        name = at;
         at = member(r, at, key, sizeof key);
         if (at >= r->end) { p = at; break; }
         if (strcmp(key, "type") == 0 && *at == '"') {
@@ -296,12 +352,19 @@ static const char *thing(reader *r, const char *p, int depth)
                  strcmp(key, "geometries") == 0) parts = at;
         else if (strcmp(key, "geometry") == 0) geom = at;
         else if (strcmp(key, "properties") == 0) props = at;
-        else if (strcmp(key, "crs") == 0 && !r->crs) r->crs = at;
+        else if (strcmp(key, "crs") == 0) { if (!r->crs) r->crs = at; }
+        else if (strcmp(key, "id") == 0) id = at;
+        else if (depth == 0 && nf < MOST_FOREIGN && strcmp(key, "bbox") != 0) {
+            r->foreign[nf].key = name;
+            r->foreign[nf++].val = at;
+        }
         p = skip(r, at);
     }
 
     if (strcmp(type, "Feature") == 0) {
         r->known = 1;
+        if (id && (*id == '"' || *id == '-' || (*id >= '0' && *id <= '9')))
+            words(r, id, "id");
         if (props) properties(r, props);
         if (geom && *geom == '{') thing(r, geom, depth + 1);
         gty_vb_end_record(&r->b);
@@ -310,6 +373,12 @@ static const char *thing(reader *r, const char *p, int depth)
     if (strcmp(type, "FeatureCollection") == 0 ||
         strcmp(type, "GeometryCollection") == 0) {
         r->known = 1;
+        for (i = 0; depth == 0 && !r->bad && i < (size_t)nf; i++) {
+            char full[96];
+
+            string(r, r->foreign[i].key, full, sizeof full);
+            described(r, full, r->foreign[i].val, 0);
+        }
         if (parts) things(r, parts, depth + 1);
         return p;
     }

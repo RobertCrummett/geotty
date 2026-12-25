@@ -61,6 +61,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "data/vecbuild.h"
 #include "data/vector.h"
 #include "platform/platform.h"
 #include "util/util.h"
@@ -84,6 +85,11 @@ typedef struct {
     int      counter;
     double   step;
     char     name[GTY_VEC_NAMELEN];
+    /* Cells that hold something and not a number: where each is in the text,
+       a row at a time, made when the first is met.  A column of station names
+       costs a pointer a row and a column of readings nothing. */
+    const char **word;
+    int64_t  words;
 } column;
 
 /* ------------------------------------------------------------- scanning */
@@ -114,6 +120,50 @@ static int as_number(const char *s, int n, double *out)
     return 1;
 }
 
+/* Past a field in quotes, if one starts at `p` and a separator or the end of
+   the line follows it; otherwise `p`.  5'11" is a height and opens nothing. */
+static const char *past_quotes(const char *p, const char *end, char delim)
+{
+    const char *q = p;
+
+    if (p >= end || *p != '"') return p;
+    for (q++; q < end; q++) {
+        if (*q != '"') continue;
+        if (q + 1 < end && q[1] == '"') { q++; continue; }
+        q++;
+        while (q < end && (*q == ' ' || *q == '\r')) q++;
+        if (q == end || *q == delim ||
+            (!delim && strchr(",\t;|", *q))) return q;
+        return p;
+    }
+    return p;
+}
+
+/* A cell without its blanks and quotes.  Returns 0 when what is left says
+   nothing, or says there is nothing. */
+static int cell(const char **s, int *n)
+{
+    static const char *const NONE[] = { "*", "-", "--", "nan", "na", "n/a",
+                                        "null", "none", "#n/a" };
+    size_t i;
+    int    k;
+
+    while (*n > 0 && (**s == ' ' || **s == '\t' || **s == '"')) {
+        (*s)++;
+        (*n)--;
+    }
+    while (*n > 0 && ((*s)[*n - 1] == ' ' || (*s)[*n - 1] == '\t' ||
+                      (*s)[*n - 1] == '"' || (*s)[*n - 1] == '\r')) (*n)--;
+    if (*n < 1) return 0;
+    for (i = 0; i < sizeof NONE / sizeof NONE[0]; i++) {
+        if (strlen(NONE[i]) != (size_t)*n) continue;
+        for (k = 0; k < *n && tolower((unsigned char)(*s)[k]) == NONE[i][k];
+             k++) { }
+        if (k == *n) return 0;
+    }
+    return 1;
+}
+
 /* Which character separates the fields.
  *
  * Chosen by consistency rather than by frequency: a file of decimal comma
@@ -132,9 +182,15 @@ static char pick_delim(const char *p, const char *end)
         while (e < end && *e != '\n') e++;
         if (e > line && !is_comment(line)) {
             const char *q;
-            for (q = line; q < e; q++)
+            int         start = 1;
+            for (q = line; q < e; q++) {
+                /* "Smith, J" has a comma and is one field. */
+                if (start && *q == '"') q = past_quotes(q, e, 0);
+                if (q >= e) break;
+                start = 0;
                 for (i = 0; i < 4; i++)
-                    if (*q == CAND[i]) count[i][nl]++;
+                    if (*q == CAND[i]) { count[i][nl]++; start = 1; }
+            }
             nl++;
         }
         line = e + 1;
@@ -146,6 +202,15 @@ static char pick_delim(const char *p, const char *end)
         for (j = 1; j < nl; j++)
             if (count[i][j] != count[i][0]) { same = 0; break; }
         if (same) return CAND[i];
+    }
+    /* None on every line.  A title above the table has none and a footer may
+       have some, so three lines in four will do. */
+    for (i = 0; i < 4; i++) {
+        int agree = 0;
+
+        if (count[i][nl - 1] < 1) continue;
+        for (j = 0; j < nl; j++) agree += count[i][j] == count[i][nl - 1];
+        if (agree * 4 >= nl * 3) return CAND[i];
     }
     return 0;                            /* whitespace */
 }
@@ -159,6 +224,7 @@ static int split(const char *p, const char *end, char delim,
     if (delim) {
         while (p <= end && n < max) {
             const char *s = p;
+            p = past_quotes(p, end, delim);
             while (p < end && *p != delim) p++;
             fs[n] = s;
             fl[n] = (int)(p - s);
@@ -256,12 +322,59 @@ static int name_is_easting(const char *s)
     return name_says(s, W);
 }
 
+/* Whether a name is an axis and nothing more: 'e' or 'n', or 0.  A bracket
+   after it is a unit and not part of it.  "x" and "y" are only names of an
+   axis in full, there being no end of things that begin with them; `faint` is
+   set for those, because a file that also has a longitude means something else
+   by its X, a component as often as not. */
+static char axis_exactly(const char *s, int *faint)
+{
+    static const struct { const char *w; char axis, faint; } W[] = {
+        { "lon", 'e', 0 },      { "long", 'e', 0 },    { "longitude", 'e', 0 },
+        { "easting", 'e', 0 },  { "east", 'e', 0 },
+        { "lat", 'n', 0 },      { "latitude", 'n', 0 },
+        { "northing", 'n', 0 }, { "north", 'n', 0 },
+        { "x", 'e', 1 }, { "e", 'e', 1 }, { "y", 'n', 1 }, { "n", 'n', 1 }
+    };
+    size_t i, k, n = strcspn(s, " ([");
+
+    *faint = 0;
+    if (s[n + strspn(s + n, " ")] && !strchr("([", s[n + strspn(s + n, " ")]))
+        return 0;
+    for (i = 0; i < sizeof W / sizeof W[0]; i++) {
+        if (strlen(W[i].w) != n) continue;
+        for (k = 0; k < n && tolower((unsigned char)s[k]) == W[i].w[k]; k++) { }
+        if (k == n) { *faint = W[i].faint; return W[i].axis; }
+    }
+    return 0;
+}
+
+/* Which axis a column's name says it is, in full or by how it begins. */
+static char axis_of(const char *s, int *faint)
+{
+    char a = axis_exactly(s, faint);
+
+    return a ? a : name_is_easting(s) ? 'e' : name_is_northing(s) ? 'n' : 0;
+}
+
 static int can_be_coordinate(const column *c, int64_t nrow)
 {
     if (c->finite * 10 < nrow * 9) return 0;
     if (!(c->max > c->min)) return 0;
     if (c->counter) return 0;
     return 1;
+}
+
+/* The same of a column that is called a coordinate and nothing else.  Its
+   steps may then be even, as those of a regular traverse are, and it may not
+   move at all, as a line flown along a parallel does not.  A counter called
+   `north_ref` is still a counter. */
+static int is_called_coordinate(const column *c, int64_t nrow)
+{
+    int faint;
+
+    return can_be_coordinate(c, nrow) ||
+           (axis_exactly(c->name, &faint) && c->finite * 10 >= nrow * 9);
 }
 
 /* How much of a 32x32 grid over its own bounding box a pair of columns
@@ -338,15 +451,18 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
                    int *cx, int *cy, const char **why)
 {
     int    i, j, bx = -1, by = -1, nx = -1, ny = -1;
-    double best = -1.0, best_named = -1.0;
+    int    rank = 0;                    /* 2 by a word, 1 by a letter */
+    double best = -1.0, best_named = 0.0;
 
     for (i = 0; i < ncol; i++) {
-        if (!can_be_coordinate(&col[i], nrow)) continue;
+        int f1, f2;
+
+        if (!is_called_coordinate(&col[i], nrow)) continue;
         for (j = i + 1; j < ncol; j++) {
             double occ, span;
             int    named;
 
-            if (!can_be_coordinate(&col[j], nrow)) continue;
+            if (!is_called_coordinate(&col[j], nrow)) continue;
             occ = occupancy(&col[i], &col[j], nrow);
             /* Squareness breaks the tie, and it is the tie that matters.
              *
@@ -364,8 +480,15 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
                between two pairs that fill the grid equally, and far too
                small to promote a pair that does not. */
             span = col[i].max - col[i].min;
-            occ -= 0.05 * fabs(log10(span / (col[j].max - col[j].min)));
-            if (occ > best) { best = occ; bx = i; by = j; }
+            if (span > 0.0 && col[j].max > col[j].min)
+                occ -= 0.05 * fabs(log10(span / (col[j].max - col[j].min)));
+            else if (span > 0.0 || col[j].max > col[j].min)
+                occ -= 1.0;                    /* a line, and named: below */
+            else continue;                     /* one place throughout */
+            if (occ > best && can_be_coordinate(&col[i], nrow) &&
+                can_be_coordinate(&col[j], nrow)) {
+                best = occ; bx = i; by = j;
+            }
 
             /* A pair that says what it is, kept aside.
              *
@@ -379,13 +502,19 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
                distinct values in all, while a radon count is continuous
                and fills the grid better.  So the pair that filled best
                was a longitude against a gas measurement, and the file
-               opened twenty degrees tall with EPSG:4326 stamped on it. */
-            named = (name_is_easting(col[i].name) &&
-                     name_is_northing(col[j].name)) ||
-                    (name_is_northing(col[i].name) &&
-                     name_is_easting(col[j].name));
-            if (named && occ > best_named) {
-                best_named = occ; nx = i; ny = j;
+               opened twenty degrees tall with EPSG:4326 stamped on it.
+             *
+               A letter is a name too: "x,y,line,mag" over three straight
+               lines took the magnetics for a northing, the northing having
+               three values in all. */
+            {
+                char a = axis_of(col[i].name, &f1);
+                char b = axis_of(col[j].name, &f2);
+
+                named = !a || !b || a == b ? 0 : f1 || f2 ? 1 : 2;
+            }
+            if (named > rank || (named && named == rank && occ > best_named)) {
+                rank = named; best_named = occ; nx = i; ny = j;
             }
         }
     }
@@ -405,9 +534,17 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
         const column *A = &col[bx], *B = &col[by];
         int a_lat = A->min >= -90.0 && A->max <= 90.0;
         int b_lat = B->min >= -90.0 && B->max <= 90.0;
-        int swap = 0, guessed = 0;
+        int swap = 0, guessed = 0, faint;
+        char an = axis_of(A->name, &faint), bn = axis_of(B->name, &faint);
+        int  said = an == 'n' && bn != 'n' ? 1 : bn == 'e' && an != 'e' ? 1
+                  : an == 'e' || bn == 'n' ? 0 : -1;
 
-        if (a_lat && !b_lat) swap = 1;
+        /* A range settles it only where it is a range of degrees.  Past them
+           there is no latitude to be found by its size, and a local grid of
+           80 by 500 meters was drawn on its side by looking for one. */
+        if (said >= 0 && (magnitude(A) > 360.0 || magnitude(B) > 360.0))
+            swap = said;
+        else if (a_lat && !b_lat) swap = 1;
         else if (!a_lat && !b_lat) {
             int a_east = A->min >= 100000.0 && A->max <= 900000.0;
             int b_east = B->min >= 100000.0 && B->max <= 900000.0;
@@ -416,10 +553,7 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
             /* Both inside ninety: the numbers are silent, which is the
                ordinary case for a survey less than ninety degrees wide.
                See name_is_northing. */
-            if (name_is_northing(A->name) && !name_is_northing(B->name))
-                swap = 1;
-            else if (name_is_easting(B->name) && !name_is_easting(A->name))
-                swap = 1;
+            if (said >= 0) swap = said;
             /* Nothing decided it, so the file's order stood -- and that is
                a guess, not a reading.  data\south_africafrica.ast is
                fourteen thousand gravity stations over 12E..33E and
@@ -603,6 +737,114 @@ int gty_xyz_looks_like(const uint8_t *m, size_t n)
     return printable > 0 && digits * 5 > seen;
 }
 
+/* ---------------------------------------------------- what is not a number */
+
+/* Remarks and stray lines kept, whichever comes first in number. */
+#define REMARKS 100
+
+/* The names a commented header gives, as `gmt` and numpy write one: "# lon lat
+   mag".  A sentence can have as many words as the table has columns, so two of
+   them have to be the names of the axes. */
+static int commented_header(const char *p, const char *e, char delim, int ncol,
+                            const char **fs, int *fl)
+{
+    int i, n, faint, east = 0, north = 0;
+    double d;
+
+    while (p < e && (is_comment(p) || *p == ' ' || *p == '\t')) p++;
+    n = split(p, e, delim, fs, fl, XYZ_MAXCOL);
+    if (n != ncol) return 0;
+    for (i = 0; i < n; i++) {
+        char name[GTY_VEC_NAMELEN], a;
+
+        if (!cell(&fs[i], &fl[i]) || as_number(fs[i], fl[i], &d)) return 0;
+        gty_utf8_copy(name, sizeof name, fs[i], (size_t)fl[i]);
+        a = axis_exactly(name, &faint);
+        east |= a == 'e';
+        north |= a == 'n';
+    }
+    return east && north;
+}
+
+/* A column's name, its unit when the name has one in brackets, and the whole
+   of it when it is longer than a channel's name may be. */
+static void name_column(column *c, char *unit, size_t unitsz,
+                        gty_meta **said, const char *s, int n)
+{
+    char full[200];
+
+    if (!cell(&s, &n)) return;
+    /* Not a byte count: a column called Élévation is longer in bytes than in
+       characters, and cutting it to fit by bytes can leave a lead byte with
+       nothing after it. */
+    gty_utf8_copy(c->name, sizeof c->name, s, (size_t)n);
+    if ((size_t)n > strlen(c->name)) {
+        gty_utf8_copy(full, sizeof full, s, (size_t)n);
+        gty_meta_add(said, c->name, full);
+    }
+    gty_text_unit(s, (size_t)n, unit, unitsz);
+}
+
+/* The row of units some headers have under them: "m m nT", "[m] [nT]".  No
+   cell of it is a number, so it is no reading; and one of them at least has to
+   be a unit, or it is a second line of names. */
+static int units_row(const char **fs, const int *fl, int ncol,
+                     char (*unit)[32])
+{
+    int i, pass, any = 0;
+
+    for (pass = 0; pass < 2; pass++)
+        for (i = 0; i < ncol; i++) {
+            const char *s = fs[i];
+            int         n = fl[i];
+
+            if (!cell(&s, &n)) continue;
+            if (n > 2 && ((s[0] == '(' && s[n - 1] == ')') ||
+                          (s[0] == '[' && s[n - 1] == ']'))) { s++; n -= 2; }
+            if (!pass) any |= gty_text_is_unit(s, (size_t)n);
+            else if (n < 32) gty_utf8_copy(unit[i], 32, s, (size_t)n);
+        }
+    return any;
+}
+
+/* Where the cell of a row that is a word ends, and the word without its
+   quotes.  Only where it begins was kept. */
+static int word_at(const char *p, const char *end, char delim,
+                   const char **s, int *n)
+{
+    const char *e = p, *fs[1];
+    int         fl[1];
+
+    while (e < end && *e != '\n') e++;
+    if (split(p, e, delim, fs, fl, 1) < 1) return 0;
+    *s = fs[0];
+    *n = fl[0];
+    return cell(s, n);
+}
+
+/* What a column of words says of each feature: a reading's own word, or a
+   line's when all of it has the same one. */
+static void say_words(gty_vector *v, const column *c, const char *end,
+                      char delim)
+{
+    int64_t k, i;
+
+    for (k = 0; k < v->nfeat; k++) {
+        const char *s, *t;
+        char        w[400];
+        int         n, m, same = 1;
+
+        i = v->feat[k].first;
+        if (!c->word[i] || !word_at(c->word[i], end, delim, &s, &n)) continue;
+        for (i++; same && i < v->feat[k].first + v->feat[k].n; i++)
+            same = c->word[i] && word_at(c->word[i], end, delim, &t, &m) &&
+                   m == n && memcmp(s, t, (size_t)n) == 0;
+        if (!same) continue;
+        gty_utf8_copy(w, sizeof w, s, (size_t)n);
+        gty_vector_say(v, k, c->name, w);
+    }
+}
+
 gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
 {
     gty_file    *f = NULL;
@@ -617,9 +859,15 @@ gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
     int64_t     size, nrow = 0, row;
     int         ncol = 0, i, cx = 0, cy = 0, cl, nf, guessed_order = 0;
     char        delim;
-    int         header = 0;
+    int         header = 0, remarks = 0;
+    const char *last_remark = NULL;
+    gty_meta   *said = NULL;
+    char        unit[XYZ_MAXCOL][32], texts[900] = "";
+    uint8_t     is_text[XYZ_MAXCOL];
 
     memset(col, 0, sizeof col);
+    memset(unit, 0, sizeof unit);
+    memset(is_text, 0, sizeof is_text);
 
     f = gty_file_open_read(path);
     if (!f) {
@@ -726,38 +974,77 @@ gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
         int         n, numeric = 0;
 
         while (e < end && *e != '\n') e++;
-        if (e <= p || is_comment(p)) { p = e + 1; continue; }
-        n = split(p, e, delim, fs, fl, XYZ_MAXCOL);
-        if (n != ncol) { p = e + 1; continue; }
+        if (e <= p) { p = e + 1; continue; }
+        if (is_comment(p)) {
+            const char *q = p;
 
-        for (i = 0; i < ncol; i++) {
-            double d;
-            if (as_number(fs[i], fl[i], &d)) numeric++;
+            while (q < e && (is_comment(q) || *q == ' ')) q++;
+            if (row == 0) last_remark = p;
+            /* A row of dashes says nothing. */
+            if (strspn(q, "-=_*~+ \r") < (size_t)(e - q) &&
+                remarks++ < REMARKS)
+                gty_meta_addn(&said, "comment", q, (size_t)(e - q));
+            p = e + 1;
+            continue;
         }
-        if (!header && row == 0 && numeric * 2 < ncol) {
-            for (i = 0; i < ncol; i++) {
-                int k = fl[i], j;
-                while (k > 0 && (fs[i][k - 1] == ' ' || fs[i][k - 1] == '"' ||
-                                 fs[i][k - 1] == '\r')) k--;
-                j = 0;
-                while (j < k && (fs[i][j] == ' ' || fs[i][j] == '"')) j++;
-                if (k - j > 0)
-                    /* Not a byte count: a column called Élévation is
-                       longer in bytes than in characters, and cutting it
-                       to fit by bytes can leave a lead byte with nothing
-                       after it.  Reachable only since this reader started
-                       accepting text above ASCII. */
-                    gty_utf8_copy(col[i].name, GTY_VEC_NAMELEN,
-                                 fs[i] + j, (size_t)(k - j));
-            }
-            header = 1;
+        n = split(p, e, delim, fs, fl, XYZ_MAXCOL);
+        if (n != ncol) {
+            /* A title above the table.  Below its first row it is a footer or
+               a damaged record, and there may be a million of those. */
+            if (row == 0 && remarks++ < REMARKS)
+                gty_meta_addn(&said, "heading", p, (size_t)(e - p));
             p = e + 1;
             continue;
         }
 
         for (i = 0; i < ncol; i++) {
             double d;
-            if (!as_number(fs[i], fl[i], &d)) d = NAN;
+            if (as_number(fs[i], fl[i], &d)) numeric++;
+        }
+        if (!header && row == 0) {
+            const char *hs[XYZ_MAXCOL], *q = last_remark;
+            int         hl[XYZ_MAXCOL], named = 0;
+
+            /* With two numbers in it this may be a reading of a table that is
+               mostly words, if the line above has already named them. */
+            while (q && q < end && *q != '\n') q++;
+            if (numeric >= 2 && q)
+                named = commented_header(last_remark, q, delim, ncol, hs, hl);
+            if (named || numeric * 2 < ncol)
+                for (header = 1, i = 0; i < ncol; i++)
+                    name_column(&col[i], unit[i], sizeof unit[i], &said,
+                                named ? hs[i] : fs[i], named ? hl[i] : fl[i]);
+            if (header && !named) {
+                const char *rest = fs[ncol - 1] + fl[ncol - 1];
+
+                if (ncol == XYZ_MAXCOL && rest < e)
+                    gty_meta_addn(&said, "columns past the first 48",
+                                  rest + 1, (size_t)(e - rest - 1));
+                p = e + 1;
+                continue;
+            }
+        } else if (row == 0 && numeric == 0) {
+            if (!units_row(fs, fl, ncol, unit))
+                gty_meta_addn(&said, "heading", p, (size_t)(e - p));
+            p = e + 1;
+            continue;
+        }
+
+        for (i = 0; i < ncol; i++) {
+            double d;
+            if (!as_number(fs[i], fl[i], &d)) {
+                const char *s = fs[i];
+                int         k = fl[i];
+
+                d = NAN;
+                if (cell(&s, &k)) {
+                    if (!col[i].word)
+                        col[i].word = gty_xcalloc((size_t)nrow,
+                                                  sizeof *col[i].word);
+                    col[i].word[row] = fs[i];
+                    col[i].words++;
+                }
+            }
             col[i].v[row] = d;
             if (isfinite(d)) {
                 if (col[i].finite == 0) { col[i].min = col[i].max = d; }
@@ -847,6 +1134,30 @@ gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
         }
     }
 
+    /* A column of words is no channel: there is not a number in it, and what
+       it says is said of each reading instead.  One with both is a channel
+       whose gaps are explained -- "<0.01" is below what could be measured. */
+    for (i = 0; i < ncol; i++) {
+        is_text[i] = col[i].finite == 0 && col[i].words > 0;
+        if (col[i].words > col[i].finite)
+            gty_text_list(texts, sizeof texts, col[i].name);
+        else if (col[i].words && col[i].finite) {
+            const char *s;
+            char        key[64], w[60];
+            int64_t     k = 0;
+            int         n;
+
+            while (!col[i].word[k]) k++;
+            snprintf(key, sizeof key, "not numbers in %s", col[i].name);
+            if (word_at(col[i].word[k], end, delim, &s, &n)) {
+                gty_utf8_copy(w, sizeof w, s, (size_t)n);
+                gty_meta_addf(&said, key, "%lld, the first \"%s\"",
+                              (long long)col[i].words, w);
+            }
+        }
+    }
+    gty_meta_add(&said, "text fields", texts);
+
     cl = pick_line_column(col, ncol, nrow, cx, cy);
     /* And what it grouped has to look like lines, or it is a year,
        a batch or a job number.  See gty_runs_are_lines. */
@@ -858,7 +1169,7 @@ gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
        and waste a band on it. */
     nf = 0;
     for (i = 0; i < ncol; i++)
-        if (i != cx && i != cy && i != cl) nf++;
+        if (i != cx && i != cy && i != cl && !is_text[i]) nf++;
     if (nf < 1) nf = 1;                  /* position only: color by nothing */
 
     {
@@ -883,8 +1194,9 @@ gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
         }
         fi = 0;
         for (i = 0; i < ncol && fi < nf; i++) {
-            if (i == cx || i == cy || i == cl) continue;
+            if (i == cx || i == cy || i == cl || is_text[i]) continue;
             snprintf(v->name[fi], GTY_VEC_NAMELEN, "%s", col[i].name);
+            gty_meta_unit(&said, fi, unit[i]);
             for (k = 0; k < nrow; k++)
                 v->val[(size_t)fi * (size_t)nrow + (size_t)k] =
                     (float)col[i].v[k];
@@ -898,7 +1210,7 @@ gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
         {
             int fj = 0, ci;
             for (ci = 0, fj = 0; ci < ncol; ci++) {
-                if (ci == cx || ci == cy || ci == cl) continue;
+                if (ci == cx || ci == cy || ci == cl || is_text[ci]) continue;
                 if (!col[ci].counter) { v->field = fj; break; }
                 fj++;
             }
@@ -937,6 +1249,17 @@ gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
             }
         }
 
+        {
+            int pass;
+
+            for (pass = 0; pass < 2; pass++)
+                for (i = 0; i < ncol; i++)
+                    if (col[i].words > col[i].finite &&
+                        gty_text_is_name(col[i].name) == !pass)
+                        say_words(v, &col[i], end, delim);
+        }
+        v->meta = said;
+        said = NULL;
         gty_vector_finish(v);
         snprintf(v->detail, sizeof v->detail,
                  "text, %lld readings%s%lld line%s, x=%s y=%s (%s)",
@@ -955,12 +1278,19 @@ gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
             snprintf(v->crs, sizeof v->crs, "EPSG:4326");
     }
 
-    for (i = 0; i < ncol; i++) free(col[i].v);
+    for (i = 0; i < ncol; i++) {
+        free(col[i].v);
+        free((void *)col[i].word);
+    }
     free(text);
     return gty_vector_as_raster(v, path, err, errsz);
 
 fail:
-    for (i = 0; i < XYZ_MAXCOL; i++) free(col[i].v);
+    for (i = 0; i < XYZ_MAXCOL; i++) {
+        free(col[i].v);
+        free((void *)col[i].word);
+    }
+    gty_meta_free(said);
     gty_vector_free(v);
     free(text);
     if (f) gty_file_close(f);

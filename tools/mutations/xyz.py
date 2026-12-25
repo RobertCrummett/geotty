@@ -5,6 +5,7 @@ survey in the wrong shape rather than refusing.  Every rule the guess uses is
 removed here in turn.
 """
 SOURCE = 'src/data/xyz.c'
+SUITE = 'vector'
 MUTATIONS = [
     # The refusal describing the search for a table rather than the file.
     # The pass that finds the shape starts at two columns on purpose, so
@@ -33,8 +34,8 @@ MUTATIONS = [
     # And said always, which is the other way to say nothing: a note on
     # every file is a note about no file.
     ('every order called a guess',
-     '        int swap = 0, guessed = 0;',
-     '        int swap = 0, guessed = 1;'),
+     '        int swap = 0, guessed = 0, faint;',
+     '        int swap = 0, guessed = 1, faint;'),
 
     # The rule itself.  Without occupancy the first admissible pair wins,
     # which for a survey with the channels written first is two channels.
@@ -49,9 +50,8 @@ MUTATIONS = [
     # against a northing, so without this the line number can win -- and a
     # survey drawn against line numbers is twenty times too narrow.
     ('no squareness tie-break between two pairs that fill equally',
-     '''            span = col[i].max - col[i].min;
-            occ -= 0.05 * fabs(log10(span / (col[j].max - col[j].min)));''',
-     ''''''),
+     'occ -= 0.05 * fabs(log10(span / (col[j].max - col[j].min)));',
+     ';'),
 
     # A fiducial or record number climbs by a fixed step and correlates
     # perfectly with position along a line.  It is not a position.
@@ -87,14 +87,14 @@ MUTATIONS = [
 
     # Reading the file at all.
     ('the header row taken as data',
-     'if (!header && row == 0 && numeric * 2 < ncol) {',
-     'if (0) {'),
+     'if (named || numeric * 2 < ncol)',
+     'if (named)'),
     ('the delimiter never detected, so every line is one field',
      'delim = pick_delim(text, end);',
      'delim = 0;'),
     ('comments read as rows of numbers',
-     'if (e <= p || is_comment(p)) { p = e + 1; continue; }',
-     'if (e <= p) { p = e + 1; continue; }'),
+     '        if (is_comment(p)) {\n            const char *q = p;',
+     '        if (0) {\n            const char *q = p;'),
 
     # Expected to survive, and worth saying why so a later run does not
     # report it as a gap for ever.  The digit ratio decides which *message* a
@@ -131,4 +131,36 @@ MUTATIONS = [
     ('a column that says what it is beaten by one that fills better',
      '    if (nx >= 0) { bx = nx; by = ny; }',
      ''),
+
+    # What the format says besides positions and numbers.
+    ('a letter no name for an axis',
+     'if (k == n) { *faint = W[i].faint; return W[i].axis; }',
+     'if (k == n && !W[i].faint) return W[i].axis;'),
+    ('a component called X taken before a longitude',
+     'named = !a || !b || a == b ? 0 : f1 || f2 ? 1 : 2;',
+     'named = !a || !b || a == b ? 0 : 1;'),
+    ('a title deciding what separates the fields',
+     'if (agree * 4 >= nl * 3) return CAND[i];',
+     ''),
+    ('a comma in quotes separating',
+     '            p = past_quotes(p, end, delim);\n',
+     ''),
+    ('a column of words kept as an empty channel',
+     'is_text[i] = col[i].finite == 0 && col[i].words > 0;',
+     'is_text[i] = 0;'),
+    ('what one reading of a line says given to the line',
+     'if (!same) continue;',
+     ''),
+    ('any sentence above the table its header',
+     'return east && north;',
+     'return 1;'),
+    ('a row of units read as a title',
+     'return any;',
+     'return 0;'),
+    ('a row of dashes kept as a remark',
+     'strspn(q, "-=_*~+ \\r") < (size_t)(e - q)',
+     '1'),
+    ('an even traverse refused although it is named',
+     '(axis_exactly(c->name, &faint) && c->finite * 10 >= nrow * 9)',
+     '(axis_exactly(c->name, &faint) && 0)'),
 ]

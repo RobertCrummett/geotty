@@ -119,7 +119,108 @@ typedef struct {
     int64_t      nshort;
     char        *wkt;
     int          laz;             /* the compressor's own record is there  */
+    gty_meta    *meta;            /* what else the header and records say  */
+    int          records;
+    size_t       left;            /* bytes of text still worth reading     */
 } las_crs;
+
+/* Records listed one by one, and text read out of all of them together.  A
+   file of libLAS's own tests has 390 records and is a file about records. */
+#define MOST_LISTED 40
+#define TEXT_BYTES  (256u * 1024u)
+
+/* A fixed field of characters, which ends at its first NUL or its end. */
+static void chars(gty_meta **m, const char *key, const uint8_t *p, size_t n)
+{
+    const uint8_t *e = memchr(p, 0, n);
+
+    if (e) n = (size_t)(e - p);
+    gty_meta_addn(m, key, (const char *)p, n);
+}
+
+static int is_text(const uint8_t *p, size_t *n)
+{
+    size_t i;
+
+    while (*n > 0 && p[*n - 1] == 0) --*n;
+    for (i = 0; i < *n; i++)
+        if (p[i] < ' ' ? p[i] != '\n' && p[i] != '\r' && p[i] != '\t'
+                       : p[i] >= 0x7f) return 0;
+    return *n > 0;
+}
+
+/* "Extra Bytes", 192 bytes to a field: what a writer added to every point. */
+static void extra_bytes(gty_meta **m, const uint8_t *p, size_t n)
+{
+    static const char *const T[] = { "undocumented", "uint8", "int8", "uint16",
+        "int16", "uint32", "int32", "uint64", "int64", "float32", "float64" };
+    size_t i;
+
+    for (i = 0; i + 192 <= n; i += 192) {
+        const uint8_t *e = p + i;
+        char           key[64], what[33];
+
+        snprintf(key, sizeof key, "extra bytes/%.32s", (const char *)e + 4);
+        snprintf(what, sizeof what, "%.32s", (const char *)e + 160);
+        gty_meta_addf(m, key, "%s%s%s, not drawn",
+                      e[2] < GTY_COUNT(T) ? T[e[2]] : "an old array type",
+                      what[0] ? ", " : "", what);
+    }
+}
+
+/* The records whose contents are words, or are described by the standard and
+   used by nothing here. */
+static void read_text(gty_file *f, const uint8_t *user, unsigned id,
+                      uint64_t body, uint64_t len, las_crs *c)
+{
+    int      spec = memcmp(user, "LASF_Spec", 10) == 0;
+    int      proj = memcmp(user, "LASF_Projection", 16) == 0;
+    uint8_t *p;
+    size_t   n = (size_t)GTY_MIN(len, 65536), i;
+    char     key[40];
+
+    if (n == 0 || n > c->left || (id == 2112 && memcmp(user, "liblas", 7) == 0))
+        return;
+    /* What is left of a projection record once its system is taken: the
+       citations.  The WKT is given later, and only if it was no use. */
+    if (proj && id != 34737 && id != 2111) return;
+    p = gty_xmalloc(n);
+    if (gty_file_pread(f, p, n, body) == 0) {
+        c->left -= n;
+        if (spec && id == 0) {
+            for (i = 0; i + 16 <= n; i += 16) {
+                snprintf(key, sizeof key, "class %d", p[i]);
+                chars(&c->meta, key, p + i + 1, 15);
+            }
+        } else if (spec && id == 4) {
+            extra_bytes(&c->meta, p, n);
+        } else if (is_text(p, &n)) {
+            snprintf(key, sizeof key, "%.16s %u", (const char *)user, id);
+            if (p[0] == '<') gty_meta_xml(&c->meta, (const char *)p, n);
+            else gty_meta_addn(&c->meta, proj && id == 34737
+                                         ? "GeoAsciiParams" : key,
+                               (const char *)p, n);
+        }
+    }
+    free(p);
+}
+
+/* `head` is the record's own header, and `what` its description, which is
+   further on in the long kind. */
+static void list_record(gty_file *f, const uint8_t *head, const uint8_t *what,
+                        uint64_t body, uint64_t len, las_crs *c)
+{
+    const uint8_t *user = head + 2;
+    unsigned       id = le16(head + 18);
+    char           s[33];
+
+    if (++c->records > MOST_LISTED) return;
+    snprintf(s, sizeof s, "%.32s", (const char *)what);
+    gty_meta_addf(&c->meta, "record", "%.16s %u, %llu bytes%s%s",
+                  (const char *)user, id, (unsigned long long)len,
+                  s[0] ? ": " : "", s);
+    read_text(f, user, id, body, len, c);
+}
 
 /* One variable-length record: `body` is its first byte in the file and `len`
    has been checked to lie inside it. */
@@ -130,7 +231,11 @@ static void take_record(gty_file *f, const uint8_t *user, unsigned id,
     int     i;
 
     if (memcmp(user, "laszip encoded", 14) == 0 && id == 22204) c->laz = 1;
-    if (memcmp(user, "LASF_Projection", 15) != 0) return;
+    /* libLAS wrote the WKT under its own name before the standard had a place
+       for it, and mostly wrote it a second time as the standard wants.  Good
+       for a file that has nothing else. */
+    i = memcmp(user, "liblas", 7) == 0 && !c->wkt && !c->keys;
+    if (!i && memcmp(user, "LASF_Projection", 15) != 0) return;
 
     if (id == 2112 && len > 0 && len <= WKT_MAX) {
         char *s = gty_xmalloc((size_t)len + 1);
@@ -173,6 +278,7 @@ static void read_records(gty_file *f, uint64_t size, const uint8_t *h,
         at += VLR_HEAD;
         if (len > points - at) return;
         take_record(f, r + 2, le16(r + 18), at, len, c);
+        list_record(f, r, r + 22, at, len, c);
         at += len;
     }
 
@@ -188,8 +294,94 @@ static void read_records(gty_file *f, uint64_t size, const uint8_t *h,
         at += EVLR_HEAD;
         if (len > size - at) return;
         take_record(f, r + 2, le16(r + 18), at, len, c);
+        list_record(f, r, r + 28, at, len, c);
         at += len;
     }
+}
+
+/* TerraScan's offsets are minus nought, which adding nought to it cures. */
+static void three(gty_meta **m, const char *key, const uint8_t *h,
+                  int x, int y, int z)
+{
+    gty_meta_addf(m, key, "%.12g %.12g %.12g", led(h + x) + 0.0,
+                  led(h + y) + 0.0, led(h + z) + 0.0);
+}
+
+/* The header, in the order it stands in and by the names the specification
+   gives. */
+static void describe(const uint8_t *h, gty_meta **m)
+{
+    char s[200];
+    int  i, n = 0, wide = h[25] >= 4;
+    int  day = le16(h + 90), year = le16(h + 92);
+
+    if (le16(h + 4))
+        gty_meta_addf(m, "File Source ID", "%u", (unsigned)le16(h + 4));
+    /* 1.0 kept something else in these two bytes. */
+    if (h[25] >= 2 && le16(h + 6))
+        gty_meta_addf(m, "Global Encoding", "0x%04x%s%s",
+                      (unsigned)le16(h + 6),
+                      h[6] & 1 ? ", adjusted standard GPS time" : "",
+                      h[6] & 8 ? ", return numbers are synthetic" : "");
+    for (i = 8; i < 24 && !h[i]; i++) { }
+    if (i < 24)
+        gty_meta_addf(m, "GUID", "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x"
+                      "%02x", le32(h + 8), (unsigned)le16(h + 12),
+                      (unsigned)le16(h + 14), h[16], h[17], h[18], h[19],
+                      h[20], h[21], h[22], h[23]);
+    chars(m, "System Identifier", h + 26, 32);
+    chars(m, "Generating Software", h + 58, 32);
+    if (year && day)
+        gty_meta_addf(m, "File Creation", "day %d of %d", day, year);
+    else if (year)
+        gty_meta_addf(m, "File Creation", "%d", year);
+    three(m, "Scale", h, 131, 139, 147);
+    three(m, "Offset", h, 155, 163, 171);
+    three(m, "Min", h, 187, 203, 219);
+    three(m, "Max", h, 179, 195, 211);
+    for (i = 0; i < (wide ? 15 : 5); i++) {
+        uint64_t k = wide ? le64(h + 255 + 8 * i) : le32(h + 111 + 4 * i);
+
+        if (k && n < (int)sizeof s - 40)
+            n += snprintf(s + n, sizeof s - (size_t)n, "%s%llu of return %d",
+                          n ? ", " : "", (unsigned long long)k, i + 1);
+    }
+    if (n) gty_meta_add(m, "Points by Return", s);
+}
+
+/* The unit of the heights, where the file gives them a system of their own.
+   Where it does not, they are in whatever the ground is by custom, and custom
+   is not what a file says. */
+static void heights(gty_vector *v, const las_crs *c)
+{
+    const char *p = NULL, *q, *e;
+    char        unit[40] = "";
+    int64_t     i;
+
+    if (c->wkt) {
+        p = strstr(c->wkt, "VERT_CS");
+        if (!p) p = strstr(c->wkt, "VERTCS");
+        if (!p) p = strstr(c->wkt, "VERTCRS");
+    }
+    if (p && (q = strchr(p, '"')) != NULL && (e = strchr(q + 1, '"')) != NULL)
+        gty_meta_addn(&v->meta, "vertical system", q + 1,
+                      (size_t)(e - q - 1));
+    if (p && (q = strstr(p, "UNIT[\"")) != NULL &&
+        (e = strchr(q + 6, '"')) != NULL)
+        snprintf(unit, sizeof unit, "%.*s", (int)GTY_MIN(e - q - 6, 31), q + 6);
+    if (c->keys && !p)
+        for (i = 4; i + 4 <= c->nshort; i += 4) {
+            int key = (int)c->keys->keys[i], val = (int)c->keys->keys[i + 3];
+
+            if (c->keys->keys[i + 1]) continue;        /* kept elsewhere */
+            if (key == 4096 && val < 32767)
+                gty_meta_addf(&v->meta, "vertical system", "EPSG:%d", val);
+            if (key == 4099)
+                snprintf(unit, sizeof unit, "%s", val == 9001 ? "m"
+                         : val == 9002 ? "ft" : val == 9003 ? "US survey ft"
+                         : "");
+        }
+    gty_meta_unit(&v->meta, 0, unit);
 }
 
 static void place(gty_vector *v, const uint8_t *h, las_crs *c)
@@ -338,6 +530,7 @@ gty_raster *gty_las_open_max(const char *path, int64_t max,
     int         i, len;
 
     memset(&c, 0, sizeof c);
+    c.left = TEXT_BYTES;
     memset(h, 0, sizeof h);
     f = gty_file_open_read(path);
     if (!f) {
@@ -370,7 +563,11 @@ gty_raster *gty_las_open_max(const char *path, int64_t max,
                  (unsigned long long)points, (unsigned long long)size);
         goto fail;
     }
+    describe(h, &c.meta);
     read_records(f, size, h, points, &c);
+    if (c.records > MOST_LISTED)
+        gty_meta_addf(&c.meta, "records not listed", "%d",
+                      c.records - MOST_LISTED);
 
     /* LAZ keeps the LAS header and sets the top bit of the point format. */
     if ((h[104] & 0x80) || c.laz) {
@@ -435,7 +632,12 @@ gty_raster *gty_las_open_max(const char *path, int64_t max,
     v->feat[0].first = 0;
     v->feat[0].n = (int32_t)v->npts;
     v->feat[0].id = -1;
+    v->meta = c.meta;
+    c.meta = NULL;
     place(v, h, &c);
+    if (c.wkt && !v->has_proj) gty_meta_add(&v->meta, "WKT", c.wkt);
+    heights(v, &c);
+    if (FMT[d.fmt].time) gty_meta_unit(&v->meta, 5, "s");
     gty_vector_finish(v);
     {
         /* Neighbors in the file are not neighbors on the ground, so the gap
@@ -464,6 +666,7 @@ gty_raster *gty_las_open_max(const char *path, int64_t max,
 
 fail:
     gty_vector_free(v);
+    gty_meta_free(c.meta);
     free(c.keys);
     free(c.wkt);
     gty_file_close(f);

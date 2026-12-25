@@ -851,6 +851,18 @@ and the histogram have nothing to work from, and `a` goes through
 resampled view. Before that existed the key was silently a no-op, which is the
 worst way for a key to be broken.
 
+### What the file says in words
+
+A feature's words and dates are kept as text beside it: up to 400 bytes for a
+feature, 160 characters for a value, 32 MB for a file. Its name goes first,
+since what does not fit is what comes last. Every reader of points and lines
+fills it in the same way, and lists the names under `text fields` in the
+metadata. A number that found no room among the 48 channels is kept with the
+words, and so is a code with a nought in front, such as `0021`, which is a
+channel as well. Markup in a description is taken out. The unit of a channel is
+taken from brackets at the end of its name where what is in them is a unit:
+`Tmi (nT)` is one, and `(K)` alone is left, being potassium as often as not.
+
 ### Shapefiles
 
 The `.shp` is required; the `.dbf` and `.prj` beside it are not. Geometry is
@@ -864,9 +876,10 @@ the specification and not a mistake in the reader.
 | PolyLine, Polygon and their Z/M forms (3, 5, 13, 15, 23, 25) | one feature per part |
 | Null (0) | skipped |
 
-Z and M values are not read. They sit after the XY array, so the layout up to
+Z and M values are not drawn. They sit after the XY array, so the layout up to
 the XY array is all that matters, which is why the Z and M variants share
-their plain counterparts' code.
+their plain counterparts' code. The metadata gives their ranges, from the
+header.
 
 Parts are separate features rather than one: joining the last point of one to
 the first of the next would draw a line across the survey that is not in the
@@ -881,6 +894,14 @@ in the same text (`VERTCS`, `VERT_CS`) is about heights, and neither its code
 nor its unit is taken for the grid's; that holds for every format that
 carries WKT.
 
+The other columns are said of the shape: text, dates as `2019-07-04`, and
+logicals. A memo's text is in a `.dbt` and is not read; the metadata names such
+a field. What the letters above ASCII are is decided by the `.cpg` if there is
+one, then by the code page byte of the `.dbf` header. UTF-8, Latin-1 and
+Windows-1252 are read, and in any other the ASCII is right and the rest is
+shown as `?`. Where neither says, each value is UTF-8 if it is well formed and
+Windows-1252 if it is not. `text encoding` in the metadata says which it was.
+
 Shapes are counted rather than trusted: a shapefile with a gap in its record
 numbering would otherwise read the wrong row of the table.
 
@@ -891,12 +912,18 @@ is chosen by consistency rather than frequency — a file of decimal-comma
 numbers separated by semicolons has more commas than semicolons on every line,
 and only the semicolon count is the same on all of them.
 
-**Which columns are the coordinates is worked out from the numbers, not from
-their names and not from their order.** Neither can be relied on: the same
-survey arrives as `X,Y` or `EASTING,NORTHING` or `E,N` or nothing at all, in
-any order, and a reader that needs to be told needs a flag per file.
+**Two columns named for the axes are the coordinates; without them, it is
+worked out from the numbers and never from the order.** Names cannot be relied
+on to be there: the same survey arrives as `X,Y` or `EASTING,NORTHING` or `E,N`
+or nothing at all, in any order, and a reader that needs to be told needs a
+flag per file.
 
-The rule, and why it works:
+A word (`lon`, `easting`) goes before a letter (`x`, `e`), because a file with
+a longitude means something else by its X. A column whose whole name is an axis
+may step evenly or have three values in all, as the northing of three straight
+lines has. One that only begins like an axis, as `north_ref` does, has to
+behave like a coordinate too. Between two such pairs, and when there is none,
+the rule is this:
 
 - **Occupancy.** Plot two channels of a survey against each other and you get
   a curve — both are smooth functions of where the aircraft was, so the pair
@@ -920,14 +947,14 @@ The rule, and why it works:
   fiducial or a record number. It correlates perfectly with position along a
   line, which is what makes it dangerous rather than merely useless.
 
-- **Which of the pair is x** is a separate question. Latitude is the one that
-  fits inside ninety when only one does; a UTM easting is the one inside
-  100,000–900,000 when only one is. Where both fit inside ninety — the
-  ordinary case for a survey less than ninety degrees wide — a header
-  decides: a column named for northing or easting takes that axis. Only
-  then does the file's order stand — a tie-break, not a rule — which is why
-  a headerless survey whose two coordinate columns both fit inside ninety
-  can arrive transposed.
+- **Which of the pair is x** is a separate question. Past 360 the numbers are
+  not degrees, and a header that names an axis decides. Otherwise latitude is
+  the one that fits inside ninety when only one does; a UTM easting is the one
+  inside 100,000–900,000 when only one is. Where both fit inside ninety — the
+  ordinary case for a survey less than ninety degrees wide — a header decides
+  again. Only then does the file's order stand — a tie-break, not a rule —
+  which is why a headerless survey whose two coordinate columns both fit inside
+  ninety can arrive transposed.
 
 - **Lines are found the same way.** A column holding one value for a long run
   of readings and then another is the line number, and runs of it become
@@ -939,6 +966,15 @@ The line number is not offered as a band — it would put a step function in
 the color ramp and spend a channel on it — and the first band shown is the
 first that is not a counter, because coloring a survey by its row index is a
 picture of nothing.
+
+What is not a number is kept. Comments become `comment` in the metadata and
+title lines above the table `heading`. A header may stand behind a `#`, as GMT
+and numpy write one, if it names both axes. A row of units under the header, or
+a unit in brackets after a name, is the channel's unit. A column of words is
+said of each reading, or of the line where the whole line has the same one; in
+a column of numbers, the entries that are not (`<0.01`, `n/a`) are drawn as no
+data and counted, with the first of them, as `not numbers in NAME`. A field in
+quotes may have the separator in it.
 
 EPSG:4326 is claimed only on a strict test: both bounds hold, the values carry
 fractions, and each axis spans less than ninety degrees. Getting that wrong is
@@ -979,7 +1015,7 @@ clear, and so does `gray` inverted. The color is the value and is not nudged.
 - Every point is transformed every frame. A per-feature bounding box would
   let most of them be skipped when zoomed in; whether that is worth having
   has not been measured.
-- Z and M values are not read, and neither is any string field of a `.dbf`.
+- Z and M values are not drawn.
 
 ## LAS point clouds
 
@@ -1021,8 +1057,18 @@ length records, including the one 1.4 allows after the points; the header's
 flag decides when both are there. From a compound system the horizontal half
 is taken: the last `AUTHORITY` and the last `UNIT` in such a text belong to
 the heights, and a cloud in meters with heights in feet would otherwise be
-placed by the feet. Elevations are shown in whatever unit the file uses, and
-that unit is not reported.
+placed by the feet. Elevations are shown in whatever unit the file uses. That
+is given as the channel's unit where the file states one for heights, by key
+4099 or in the vertical half of the WKT, and not guessed from the ground's
+where it does not.
+
+The metadata has the header under the specification's names — the source, GUID,
+system identifier, software and date, scale, offset, bounds and points by
+return — then the variable length records, with up to 40 listed by user, number
+and description. Those that are text are given: the area description, the class
+names, the GeoTIFF citations, and any program's own if all of it is printable.
+Extra bytes on each point are named with their type and are not drawn. 256 kB
+of records are read at the most.
 
 Points flagged as withheld are drawn. So are points classed as noise, which
 can stretch the elevation range; `a` takes the range of what is in view.
@@ -1052,14 +1098,20 @@ no header. Naming either one opens the pair. The halves are matched by name,
 and failing that by being the only `.dfn` or the only `.dat` in the
 directory, since deliveries rename one without the other.
 
-Every numeric format is read — `I`, `F`, `E`, `D`, `G`, repeated or not —
-with `A` and `L` columns and `X` gaps stepped over. A repeated field
-is an array and becomes one channel an element, `COND[1]` onward. `NULL=` is
-honored for every column, coordinates included: a reading with no position
-is kept and not drawn. A field full of asterisks is no value. `COMM` and any
-other record type are told from the readings by the name they start with; the
-readings are the type with no name, or the one that has coordinates in it,
-whether or not its records carry their type's name.
+Every numeric format is read — `I`, `F`, `E`, `D`, `G`, repeated or not — with
+`X` gaps stepped over. `A` and `L` columns are words, up to 16 of them: said of
+the line where all of it has the same one, or of each reading in a file without
+a line column. A repeated field is an array and becomes one channel an element,
+`COND[1]` onward. `NULL=` is honored for every column, coordinates included: a
+reading with no position is kept and not drawn. A field full of asterisks is no
+value. `COMM` and any other record type are told from the readings by the name
+they start with; the readings are the type with no name, or the one that has
+coordinates in it, whether or not its records carry their type's name.
+
+What the definition says after each format is in the metadata under the
+column's name, as it was written, and `UNIT=`, `UNITS =` or `UNIT:` in it is
+the channel's unit. `COMM` records, a `PROJ` record and any other kind that is
+not a reading are there under their own names, the first 200 of them.
 
 **The coordinate columns are chosen by name**, not worked out from the
 numbers as they are for plain text: `EASTING`, `EAST`, `E`, `X` and their
@@ -1273,10 +1325,11 @@ four things are true of all of them:
 
 - **A polygon is drawn as its rings**, holes included, each a line of its own.
   Nothing is filled. The points of a multipoint are never joined.
-- **Numbers are fields; words are not.** A feature's numbers are given to
-  every point in it. A point where a field has no value is drawn in the
-  no-data color, not as nought. Forty-eight fields are kept and `:info` says
-  `more not read` when there were others.
+- **Numbers are fields; words are said of the feature**, as described in [What
+  the file says in words](#what-the-file-says-in-words). A feature's numbers
+  are given to every point in it. A point where a field has no value is drawn
+  in the no-data color, not as nought. Forty-eight fields are kept and `:info`
+  says `more not read` when there were others.
 - **Heights are a field** where they are given and are not all nought: `z`,
   `altitude` in KML, `ele` in GPX. The measures of WKT are not read.
 - **The first field shown is the first that says something**: not one that
@@ -1294,7 +1347,9 @@ RFC 7946, all seven geometry types: a `FeatureCollection`, a `Feature`, a bare
 geometry, or any number of those one after another — newline-delimited, or an
 RFC 8142 sequence, where a damaged record costs that record and not the rest.
 Members may come in any order. Only numeric properties of the feature itself
-are fields; one inside a nested object is not.
+are fields; text, truths, lists and nested objects are words, as is the
+feature's `id`. Members of the collection that the RFC does not define, such
+as `name` and `metadata`, are in the metadata, an object as `metadata/title`.
 
 The system is WGS 84, which is what RFC 7946 says, with two exceptions. The
 `crs` member of the 2008 specification is honored in each spelling met —
@@ -1325,14 +1380,21 @@ counted, because joining the control points of an arc draws a shape that is
 not in the file. `ogr2ogr -nlt CONVERT_TO_LINEAR` makes lines of them. The
 hexadecimal WKB that PostGIS prints when it is not asked for text is not read.
 
+Lines above the table that begin with `#` are `comment` in the metadata.
+
 ### KML and KMZ
 
 Points, lines, rings and `gx:Track`, wherever in the document they stand, with
 the numbers in `Data` and `SimpleData` as fields. A KMZ is opened at the first
 `.kml` in it, stored or deflated; an encrypted one is refused. Its checksum is
-not verified. Styles, overlays, models and the per-point arrays of a track
-are passed over. A network link is not followed, and `:info` counts them,
-because a file that is nothing but links otherwise looks empty.
+not verified. Styles, models and the per-point arrays of a track are passed
+over. A network link is not followed, and `:info` counts them, because a file
+that is nothing but links otherwise looks empty.
+
+A placemark's name, description, snippet, address and times are its words, with
+the text in its data; a track has the first and the last of its times. The
+names and descriptions of the document, its folders, overlays and links are in
+the metadata, in the file's order. Which folder a placemark is in is not kept.
 
 ### GPX
 
@@ -1341,7 +1403,9 @@ segments, so the gap where a receiver lost the sky stays a gap. Every number
 inside a point is a field — `ele`, `speed`, `hdop`, and whatever an extension
 adds, `depth` or `hr`, by its own name — and so is a number that belongs to
 the route or track. Names and comments are words even when they are digits.
-Times are not read.
+A waypoint says its own words and time. A line says its own, the first and last
+time along it, and the names of its points; the time of each point is not kept.
+The creator and what is in `<metadata>` are in the metadata.
 
 ### What was checked
 
@@ -1404,14 +1468,20 @@ So `geotty survey.gpkg:` is how to ask what is in a file.
 - **Arcs are drawn as chords** through the vertices the file has, and `:info`
   says how many.
 - Columns declared as one of the standard's number types, or `BIGINT`,
-  `NUMERIC` or `DECIMAL`. A NULL is a missing reading. Dates, text and the
-  row's key are not fields; when a layer has no numbers at all the key is
-  offered, since it at least answers which feature is under the cursor. The
-  first 48 are taken and `:info` says when there were more.
+  `NUMERIC` or `DECIMAL`. A NULL is a missing reading. Dates and text are words
+  said of the shape. The row's key is not a field; when a layer has no numbers
+  at all the key is offered, since it at least answers which feature is under
+  the cursor. The first 48 are taken and `:info` says when there were more.
 - The system: the EPSG code, and the definition when it is one geotty can
   compute with. Systems 0 and -1 are the standard's "undefined" and stay
   unknown.
 - Rows with no shape, or an empty one, are skipped and counted.
+
+What the file says of the layer is in the metadata: its identifier,
+description and last change, the kind of shape, the names and descriptions in
+`gpkg_data_columns`, and the documents of `gpkg_metadata` that are about this
+layer or the whole file, up to 256 kB. So are the names and kinds of the other
+layers. A unit in brackets in a column's name or title is the channel's.
 
 ### While something else is writing it
 
