@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "data/flat.h"
+#include "data/meta.h"
 #include "data/raster.h"
 #include "platform/platform.h"
 
@@ -926,8 +927,30 @@ static void test_surfer(void)
             /* At or above, except in version 2, which means exactly. */
             CHECK(gty_raster_is_nodata(r, at(r, 3, 1)) == (version == 1));
             CHECK(!r->crs[0]);
+            CHECK(gty_meta_count(r->meta) == 1 &&
+                  !strcmp(gty_meta_key(r->meta, 0), "z limits") &&
+                  !strcmp(gty_meta_value(r->meta, 0), "1 to 35"));
             gty_raster_close(r);
         }
+
+    /* A turned grid, with faults after its samples: neither is drawn, and
+       both are said. */
+    {
+        size_t n = surfer(p, 2, 1);
+
+        encode(p + 33 + 56, GTY_CELL_F64, 0, 30);
+        memcpy(p + n, "FLTI\10\0\0\0\2\0\0\0\7\0\0\0", 16);
+        put_file("f.grd", p, n + 16);
+        r = opened("f.grd");
+        if (r) {
+            CHECK(gty_meta_count(r->meta) == 3);
+            CHECK(!strcmp(gty_meta_value(r->meta, 1),
+                          "30 degrees, which is not applied"));
+            CHECK(!strcmp(gty_meta_value(r->meta, 2),
+                          "2, which are not drawn"));
+            gty_raster_close(r);
+        }
+    }
 
     put_text("f.grd", "DSAA\n1 2\n5 5\n0 1\n0 1\n8 9\n");
     r = opened("f.grd");

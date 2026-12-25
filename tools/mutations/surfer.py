@@ -1,4 +1,5 @@
 SOURCE = 'src/data/surfer.c'
+SUITE = 'flat'
 MUTATIONS = [
     ('rows read from the north',
      '    g.row = -g.row;\n',
@@ -15,4 +16,10 @@ MUTATIONS = [
     ('a section nothing knows not stepped over',
      '        at += len;\n',
      ''),
+    ('nothing looked for past the samples',
+     's->off = (int64_t)at;       /* and on',
+     's->off = (int64_t)at; break; /* and on'),
+    ('the limits of the axes given for those of the values',
+     's->z0    = lef64(b + 40);',
+     's->z0    = lef64(b + 24);'),
 ]

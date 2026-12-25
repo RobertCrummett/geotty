@@ -48,7 +48,8 @@ static char *keep(const char *s)
 }
 
 /* Whether [p, end) starts a tag, as ESRI and some agencies put into the text
-   of a description.  "a < b" is not one. */
+   of a description.  "a < b" is not one, and nor is "1969 <late>": it is
+   only looked for in text that closes a tag somewhere. */
 static const char *past_tag(const char *p, const char *end)
 {
     const char *q = p + 1;
@@ -65,10 +66,11 @@ static size_t tidy(char *out, size_t outsz, const char *s, size_t n, int *cut)
     const char *end = s + n, *t;
     char       *all = gty_xmalloc(n + 1);
     size_t      k = 0;
-    int         gap = 0;
+    int         gap = 0, marked = 0;
 
+    for (t = s; t + 1 < end && !marked; t++) marked = t[0] == '<' && t[1] == '/';
     while (s < end && *s) {
-        if (*s == '<' && (t = past_tag(s, end)) != NULL) {
+        if (marked && *s == '<' && (t = past_tag(s, end)) != NULL) {
             gap = 1;
             s = t;
         } else if (isspace((unsigned char)*s)) {
@@ -249,7 +251,7 @@ void gty_meta_xml(gty_meta **m, const char *text, size_t n)
     element at[DEEP];
     char    v[GTY_META_MAXVALUE * 2], key[256];
     gty_xml x;
-    int     tok, d = 0;
+    int     tok, d = 0, band = 0;
 
     if (n >= 3 && memcmp(text, "\xef\xbb\xbf", 3) == 0) { text += 3; n -= 3; }
     v[0] = 0;
@@ -273,6 +275,18 @@ void gty_meta_xml(gty_meta **m, const char *text, size_t n)
                 e->done = 0;
                 e->name[0] = 0;
                 attributes(&x, e->said, sizeof e->said);
+                /* GDAL's companion: which band what follows is about, and a
+                   histogram, which is a picture written out in numbers. */
+                if (gty_xml_is(&x, "PAMRasterBand")) {
+                    band = gty_xml_attr(&x, "band", key, sizeof key)
+                               ? atoi(key) : 0;
+                    e->said[0] = 0;
+                }
+                if (band > 0 && band < 10000 &&
+                    (gty_xml_is(&x, "HistItem") || gty_xml_is(&x, "HistCounts") ||
+                     gty_xml_is(&x, "Histograms")))
+                    e->done = 1;
+                if (d > 0 && at[d - 1].done) e->done = 1;
                 /* <Item name="k">v</Item>, <MDI key="k">v</MDI>, and
                    <parameter name="k" value="v"/>. */
                 if (gty_xml_is(&x, "Item") || gty_xml_is(&x, "MDI") ||
@@ -293,8 +307,22 @@ void gty_meta_xml(gty_meta **m, const char *text, size_t n)
         } else {
             if (d < 1) break;                      /* more closed than open */
             d--;
-            if (d < DEEP && !at[d].done) {
+            if (d < DEEP && at[d].n == 13 &&
+                memcmp(at[d].s, "PAMRasterBand", 13) == 0) {
+                band = 0;                      /* its number has been used */
+            } else if (d < DEEP && !at[d].done && band > 0 && at[d].n == 8 &&
+                       memcmp(at[d].s, "UnitType", 8) == 0) {
+                gty_meta_unit(m, band - 1, v);
+            } else if (d < DEEP && !at[d].done) {
                 key_of(at, d, key, sizeof key);
+                if (band > 1) {                /* the second band's mean */
+                    char of[sizeof key];
+
+                    snprintf(of, sizeof of, "band %d/%.200s", band,
+                             at[d].name[0] ? at[d].name : key);
+                    snprintf(key, sizeof key, "%s", of);
+                    at[d].name[0] = 0;
+                }
                 if (v[strspn(v, " \t\r\n")])
                     gty_meta_add(m, at[d].name[0] ? at[d].name : key, v);
                 gty_meta_add(m, key, at[d].said);

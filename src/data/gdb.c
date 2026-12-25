@@ -26,6 +26,7 @@
 
 #include "data/gdb.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,7 +84,25 @@ enum {
    here instead, and lack the 1.0 that channel records have at +100. */
 enum { LINE_NORMAL = 100, LINE_GROUP = 200 };
 
-enum { REG_RECORD_SIZE = 256 };
+/* And what else a descriptor says.  A channel: how to print it, which is the
+   only sign that a column of hours is a clock.  A line: when it was flown,
+   whether it is a tie, and on which flight. */
+enum {
+    DESC_FORMAT_OFF = 84,    /* int16: 0 plain, 2 time, 3 date, 4 angle */
+    LINE_DATE_OFF   = 84,    /* double, in years: 2022.7096           */
+    LINE_KIND_OFF   = 96,    /* int32: 0 normal, 2 tie                */
+    LINE_FLIGHT_OFF = 100    /* int32                                 */
+};
+
+/* A registry is records of KEY NUL VALUE NUL, the first of them this far into
+   its page.  The bounds are for a damaged file: a channel has three or four
+   records, and twelve when it carries a coordinate system. */
+enum {
+    REG_RECORD_SIZE = 256,
+    REG_FIRST       = 128,
+    REG_MAX_RECORDS = 64,
+    REG_MAX_PAGES   = 512
+};
 
 /* How wide a string channel we will believe in, so that arbitrary negative
    noise in a type field cannot become a gigantic element size. */
@@ -206,12 +225,22 @@ typedef struct {
     char    name[DESC_NAME_SIZE];
     int     type_code;     /* GS_* code, or negative string width */
     int     array_size;
+    int     format;
     int64_t off;           /* where the record was, for the line filter */
 } gdb_chan;
 
 typedef struct {
-    char name[DESC_NAME_SIZE];
+    char   name[DESC_NAME_SIZE];
+    double date;
+    int    kind, flight;
 } gdb_line;
+
+/* A registry that somebody owns: the database, or one channel of it. */
+typedef struct {
+    int64_t off;           /* of the first record      */
+    int     slot;          /* of the symbol that names it */
+    int     n;
+} gdb_reg;
 
 enum { SCHEME_RAW = 0, SCHEME_ZLIB = 1, SCHEME_SPEED = 2 };
 
@@ -231,10 +260,12 @@ typedef struct {
     int64_t   size;
     int       comp_type;    /* 0 none, 1 speed, 2 size             */
     int       lines_max, chans_max, page_size;
+    int       chan_first;   /* the number of channel 0 among all symbols */
 
     gdb_chan *chans;  int nchans,  chans_cap;
     gdb_line *lines;  int nlines,  lines_cap;
     gdb_block *blocks; int nblocks, blocks_cap;
+    gdb_reg  *regs;   int nregs;
 
     /* Blocks sorted by line, and where each run of one line begins.  A
        survey has thousands of lines and hundreds of thousands of blocks, so
@@ -369,6 +400,30 @@ static void push_block(gdb *g, const gdb_block *b)
     g->blocks[g->nblocks++] = *b;
 }
 
+/* A page that opens a registry, as against one that holds a channel. */
+static int scan_registry(gdb *g, const uint8_t *buf, int64_t buflen,
+                         int64_t base, int64_t at)
+{
+    const uint8_t *p = buf + at;
+    gdb_reg        r;
+    int64_t        slot;
+
+    if (at + REG_FIRST > buflen || memcmp(p + 96, "REG ", 4) != 0 ||
+        memcmp(p + 112, "VV  ", 4) != 0 ||
+        rd_i32(p + 120) != -REG_RECORD_SIZE)
+        return 0;
+    slot  = rd_i32(p + 12) - (int64_t)g->lines_max * g->chans_max;
+    r.n   = rd_i32(p + 124);
+    r.off = base + at + REG_FIRST;
+    if (slot < 0 || slot >= g->chan_first || r.n < 1 ||
+        r.n > REG_MAX_RECORDS || g->nregs >= REG_MAX_PAGES)
+        return 1;
+    r.slot = (int)slot;
+    if (!g->regs) g->regs = gty_xmalloc(REG_MAX_PAGES * sizeof *g->regs);
+    g->regs[g->nregs++] = r;
+    return 1;
+}
+
 /* A candidate channel-data page.  `base` is the file offset of the window
    buffer so absolute offsets can be recorded. */
 static void scan_page(gdb *g, const uint8_t *buf, int64_t buflen,
@@ -380,6 +435,7 @@ static void scan_page(gdb *g, const uint8_t *buf, int64_t buflen,
     int64_t   one, after;
 
     if (at + 80 > buflen) return;
+    if (scan_registry(g, buf, buflen, base, at)) return;
 
     unc    = rd_i32(buf + at + 24);
     comp   = rd_i32(buf + at + 28);
@@ -492,7 +548,7 @@ typedef struct {
 
 /* Line and registry candidates are collected everywhere and filtered
    afterward, so both scans need somewhere to put far more than they keep. */
-typedef struct { int64_t off; char name[DESC_NAME_SIZE]; } line_cand;
+typedef struct { int64_t off; gdb_line l; } line_cand;
 typedef struct { line_cand *v; int n, cap; } line_cands;
 typedef struct { reg_entry *v; int n, cap; } reg_cands;
 
@@ -533,6 +589,7 @@ static void scan_chans(gdb *g, const win *w)
         if (asz < 1 || asz > 32767) asz = 1;
         c.type_code  = type;
         c.array_size = asz;
+        c.format     = rd_i16(w->buf + start + DESC_FORMAT_OFF);
         c.off        = w->pos + start;
         push_chan(g, &c);
     }
@@ -558,7 +615,10 @@ static void scan_lines(const win *w, line_cands *out)
             out->cap = out->cap ? out->cap * 2 : 32;
             out->v = gty_xrealloc(out->v, (size_t)out->cap * sizeof *out->v);
         }
-        if (!line_name_ok(w->buf + at, out->v[out->n].name)) continue;
+        if (!line_name_ok(w->buf + at, out->v[out->n].l.name)) continue;
+        out->v[out->n].l.date   = rd_f64(w->buf + at + LINE_DATE_OFF);
+        out->v[out->n].l.kind   = rd_i32(w->buf + at + LINE_KIND_OFF);
+        out->v[out->n].l.flight = rd_i32(w->buf + at + LINE_FLIGHT_OFF);
         out->v[out->n].off = w->pos + at;
         out->n++;
     }
@@ -630,14 +690,8 @@ static void keep_aligned_lines(gdb *g, const line_cands *c)
     memset(used, 0, sizeof used);
     for (i = 0; i < g->nchans; i++)
         used[g->chans[i].off % DESC_SIZE] = 1;
-    for (i = 0; i < c->n; i++) {
-        gdb_line l;
-
-        if (!used[c->v[i].off % DESC_SIZE]) continue;
-        memset(&l, 0, sizeof l);
-        memcpy(l.name, c->v[i].name, sizeof l.name);
-        push_line(g, &l);
-    }
+    for (i = 0; i < c->n; i++)
+        if (used[c->v[i].off % DESC_SIZE]) push_line(g, &c->v[i].l);
 }
 
 /* Registry entries likewise: keep the dominant 256-byte residue.  Returns
@@ -882,6 +936,7 @@ static int parse_header(gdb *g, char *err, int errsz)
         snprintf(err, (size_t)errsz, "not a Geosoft database");
         return -1;
     }
+    g->chan_first = rd_i32(h + 76);
     g->lines_max = rd_i32(h + 88);
     g->chans_max = rd_i32(h + 92);
     g->page_size = rd_i32(h + 100);
@@ -947,9 +1002,12 @@ static void quoted_name(const char *s, char *out, int outsz)
  * one.  The projected one is what Geosoft itself reports, so it wins.
  *
  * The channels named by _PJ_X and _PJ_Y are the authority on which columns
- * hold position.  Guessing from names is the fallback, not the rule. */
+ * hold position, and DB_CHAN_X and DB_CHAN_Y, which are the pair Oasis montaj
+ * was last showing, stand in for them.  Guessing from names is the fallback,
+ * not the rule. */
 typedef struct {
-    char name[64], ell[128], prj[192], xch[64], ych[64];
+    char   name[64], ell[128], prj[192], xch[64], ych[64];
+    double unit;                    /* meters to one of the file's units */
 } gdb_cs;
 
 static void parse_coordinate_system(gdb *g, const reg_entry *regs, int nregs,
@@ -982,6 +1040,14 @@ static void parse_coordinate_system(gdb *g, const reg_entry *regs, int nregs,
             snprintf(cur.ell, sizeof cur.ell, "%s", v);
         else if (strcmp(k, "_PJ_PROJECTION") == 0)
             snprintf(cur.prj, sizeof cur.prj, "%s", v);
+        else if (strcmp(k, "_PJ_UNITS") == 0) {
+            const char *c = strrchr(v, ',');
+
+            cur.unit = c ? atof(c + 1) : 0.0;
+        } else if (strcmp(k, "DB_CHAN_X") == 0)
+            snprintf(xname, 64, "%s", v);
+        else if (strcmp(k, "DB_CHAN_Y") == 0)
+            snprintf(yname, 64, "%s", v);
         else if (strcmp(k, "_PJ_X") == 0)
             snprintf(cur.xch, sizeof cur.xch, "%s", v);
         else if (strcmp(k, "_PJ_Y") == 0)
@@ -1015,7 +1081,13 @@ static void parse_coordinate_system(gdb *g, const reg_entry *regs, int nregs,
         }
         quoted_name(prj, pname, sizeof pname);
 
-        if (np >= 5 && strstr(pname, "Transverse Mercator")) {
+        /* A survey in feet keeps its name and gets no transform: which unit
+           its false origin is in is not known, and taking feet for meters
+           put it a third of the way to where it is. */
+        if (best.prj[0] && best.unit != 0.0 && fabs(best.unit - 1.0) > 1e-9) {
+            gty_log("gdb: positions in units of %g m, which are not placed",
+                   best.unit);
+        } else if (np >= 5 && strstr(pname, "Transverse Mercator")) {
             /* lat0, lon0, k0, false easting, false northing. */
             if (gty_proj_set(&g->proj, GTY_PROJ_TM, a, f, p[1], p[0], 0, 0,
                             p[2], p[3], p[4], g->csname) == 0)
@@ -1079,6 +1151,138 @@ static void choose_columns(gdb *g, const char *xname, const char *yname)
         if (g->chans[i].type_code < 0) continue;
         if (g->chans[i].array_size > 1) continue;
         g->bands[g->nbands++] = i;
+    }
+}
+
+/* ------------------------------------------------- in the file's own words */
+
+/* A year and the part of it gone by, as a day.  Zero where there is none. */
+static int day_of(double date, char *out, size_t outsz)
+{
+    static const int M[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    int y, d, m, leap;
+
+    out[0] = 0;
+    if (!(date >= 1900.0 && date < 2200.0)) return 0;
+    y = (int)date;
+    leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    d = (int)((date - y) * (365 + leap) + 0.5);
+    for (m = 0; m < 11 && d >= M[m] + (m == 1 && leap); m++)
+        d -= M[m] + (m == 1 && leap);
+    snprintf(out, outsz, "%04d-%02d-%02d", y, m + 1, d + 1);
+    return 1;
+}
+
+static void describe_lines(const gdb *g, gty_meta **m)
+{
+    const gdb_line *first = NULL, *last = NULL;
+    char   a[16], b[16];
+    double from = 1e9, to = 0.0;
+    int    i, tie = 0, lo = 0, hi = 0;
+
+    if (g->nlines < 1) return;
+    for (i = 0; i < g->nlines; i++) {
+        const gdb_line *l = &g->lines[i];
+
+        if (!first) first = l;
+        last = l;
+        tie += l->kind == 2;
+        if (l->date >= 1900.0 && l->date < 2200.0) {
+            from = GTY_MIN(from, l->date);
+            to   = GTY_MAX(to, l->date);
+        }
+        if (l->flight > 0) {
+            if (!lo || l->flight < lo) lo = l->flight;
+            if (l->flight > hi) hi = l->flight;
+        }
+    }
+    gty_meta_addf(m, "lines", "%d, %s to %s, %d of them tie lines", g->nlines,
+                  first->name, last->name, tie);
+    if (day_of(from, a, sizeof a) && day_of(to, b, sizeof b))
+        gty_meta_addf(m, "flown", "%s to %s", a, b);
+    if (hi) gty_meta_addf(m, "flights", "%d to %d", lo, hi);
+}
+
+/* The channels that are not bands, and how the rest are meant to be read. */
+static void describe_channels(const gdb *g, gty_meta **m)
+{
+    int  i;
+    char key[96];
+
+    for (i = 0; i < g->nchans; i++) {
+        const gdb_chan *c = &g->chans[i];
+
+        snprintf(key, sizeof key, "%s/type", c->name);
+        if (c->type_code < 0)
+            gty_meta_addf(m, key, "text, %d wide, which is not drawn",
+                          -c->type_code - 1);
+        else if (c->array_size > 1)
+            gty_meta_addf(m, key, "%d values to a reading, which are not "
+                          "drawn", c->array_size);
+        snprintf(key, sizeof key, "%s/format", c->name);
+        if (c->format >= 2 && c->format <= 4)
+            gty_meta_add(m, key, c->format == 2 ? "time"
+                               : c->format == 3 ? "date" : "angle");
+    }
+}
+
+/* The registries: UNITS, LABEL, CLASS and the FORMULA a channel was made by,
+ * one registry to a channel, and one for the whole database.
+ *
+ * Whose is whose takes two steps.  A registry's page carries a symbol number
+ * past the last of the line-and-channel ones; the symbol's descriptor, in the
+ * same table as the channels' and as far before them as its number is less, is
+ * called "__14152"; and 14152 is a channel, counted from the header's number
+ * for the first.  Anything that does not come out as one is left alone: a
+ * unit on the wrong channel is worse than none. */
+static void describe_registries(const gdb *g, gty_meta **m)
+{
+    uint8_t rec[REG_RECORD_SIZE + 1];
+    int     i, k, b;
+
+    if (g->nchans < 1) return;
+    rec[REG_RECORD_SIZE] = 0;
+    for (i = 0; i < g->nregs; i++) {
+        const gdb_reg *r = &g->regs[i];
+        const gdb_chan *c = NULL;
+        int64_t at = g->chans[0].off -
+                     (int64_t)(g->chan_first - r->slot) * DESC_SIZE;
+        int64_t n;
+        char    who[DESC_NAME_SIZE], *end;
+
+        if (at < 0 ||
+            gty_file_pread(g->f, who, sizeof who, (uint64_t)at) != 0) continue;
+        who[sizeof who - 1] = 0;
+        if (who[0] != '_' || who[1] != '_') continue;
+        if (strcmp(who, "__dbreg") != 0) {
+            n = strtol(who + 2, &end, 10) - (int64_t)g->chan_first;
+            if (end == who + 2 || *end || n < 0 || n >= g->nchans) continue;
+            c = &g->chans[n];
+        }
+        for (b = 0; c && b < g->nbands; b++)
+            if (&g->chans[g->bands[b]] == c) break;
+        for (k = 0; k < r->n; k++) {
+            const char *key = (const char *)rec, *val;
+            char        full[192];
+
+            if (gty_file_pread(g->f, rec, REG_RECORD_SIZE,
+                               (uint64_t)r->off +
+                               (uint64_t)k * REG_RECORD_SIZE) != 0) break;
+            if (!isupper(rec[0]) && rec[0] != '_') break;
+            val = key + strlen(key) + 1;
+            if (val >= key + REG_RECORD_SIZE) continue;
+            if (c && b < g->nbands && strcmp(key, "UNITS") == 0) {
+                gty_meta_unit(m, b, val);
+                continue;
+            }
+            /* The same system is written into both of its columns, and is
+               the survey's rather than theirs. */
+            if (c && strncmp(key, "_PJ_", 4) != 0)
+                snprintf(full, sizeof full, "%s/%s", c->name, key);
+            else
+                snprintf(full, sizeof full, "%s", key);
+            gty_meta_add(m, full, val);
+        }
     }
 }
 
@@ -1432,10 +1636,11 @@ static void gdb_close(gty_raster *r)
     free(g->chans);
     free(g->lines);
     free(g->blocks);
+    free(g->regs);
     free(g->run_at);
     free(g->bands);
     free(g);
-    r->impl = NULL;
+    free(r);
 }
 
 /* The channel's own name.  This is the whole reason a database is worth
@@ -1610,10 +1815,12 @@ gty_raster *gty_gdb_open(const char *path, char *err, int errsz)
 
     if (build_grid(g, r, 0, err, errsz) != 0) {
         gty_raster_close(r);
-        free(r);
         free(regs);
         return NULL;
     }
+    describe_lines(g, &r->meta);
+    describe_channels(g, &r->meta);
+    describe_registries(g, &r->meta);
 
     gty_log("gdb: %s, %s, %d channels, %d lines, %lld points over "
            "%.6g x %.6g, spacing %.6g, cell %.6g",
@@ -1649,6 +1856,7 @@ fail:
     free(g->chans);
     free(g->lines);
     free(g->blocks);
+    free(g->regs);
     free(g->run_at);
     free(g->bands);
     free(g);

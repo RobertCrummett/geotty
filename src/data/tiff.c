@@ -430,7 +430,8 @@ int gty_tiff_string(gty_tiff *t, const gty_tiff_dir *d, int tag,
     size_t n;
 
     if (!e || outsz <= 0) return -1;
-    if (e->type != GTY_TIFF_ASCII && e->type != GTY_TIFF_UNDEFINED) return -1;
+    if (e->type != GTY_TIFF_ASCII && e->type != GTY_TIFF_UNDEFINED &&
+        e->type != GTY_TIFF_BYTE) return -1;
 
     n = (size_t)e->count;
     if (n > (size_t)outsz - 1) n = (size_t)outsz - 1;

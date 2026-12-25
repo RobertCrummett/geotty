@@ -8,7 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "data/flat.h"
 #include "data/tiff.h"
+#include "data/xml.h"
 #include "platform/platform.h"
 #include "util/inflate.h"
 #include "util/jpeg.h"
@@ -65,7 +67,7 @@ static void level_free(level *l)
     l->jtab = NULL;
 }
 
-#define GT_SCALED_BANDS 16
+#define MAX_BANDS 64
 
 typedef struct {
     gty_tiff *t;
@@ -73,10 +75,10 @@ typedef struct {
     level    lv[GTY_MAX_LEVELS];
     int      nlv;
     int      band;            /* which sample of a multi-sample pixel */
-    /* Per band, from GDAL's metadata.  Sixteen, because that is more bands
-       than any product that scales its samples has been seen to carry;
-       a band past the end is read as stored, which :info then says. */
-    double   scale[GT_SCALED_BANDS], offset[GT_SCALED_BANDS];
+    /* Per band, from GDAL's metadata; a name, failing that, from what the
+       photometric interpretation says the samples are. */
+    double   scale[MAX_BANDS], offset[MAX_BANDS];
+    char     name[MAX_BANDS][64];
 } gt_impl;
 
 static void seterr(char *err, int errsz, const char *fmt, ...)
@@ -272,7 +274,7 @@ static int read_sample_format(gty_tiff *t, const gty_tiff_dir *d, int dir,
     if (gty_tiff_uint(t, d, GTY_TIFF_SamplesPerPixel, &u) == 0) l->spp = (int)u;
     if (gty_tiff_uint(t, d, GTY_TIFF_PlanarConfiguration, &u) == 0)
         l->planar = (int)u;
-    if (l->spp < 1 || l->spp > 64) {
+    if (l->spp < 1 || l->spp > MAX_BANDS) {
         seterr(err, errsz, "%d samples per pixel", l->spp);
         return -1;
     }
@@ -281,11 +283,11 @@ static int read_sample_format(gty_tiff *t, const gty_tiff_dir *d, int dir,
        the first and requires the rest to match, since a raster of mixed
        sample types is not something the data model can describe. */
     {
-        uint64_t bps[64], fmts[64];
+        uint64_t bps[MAX_BANDS], fmts[MAX_BANDS];
         int64_t k, got;
 
         got = gty_tiff_uints(t, d, GTY_TIFF_BitsPerSample, bps,
-                            l->spp < 64 ? l->spp : 64);
+                            l->spp);
         if (got < 1) {
             seterr(err, errsz, "directory %d has no bits per sample", dir);
             return -1;
@@ -297,7 +299,7 @@ static int read_sample_format(gty_tiff *t, const gty_tiff_dir *d, int dir,
                 return -1;
             }
         got = gty_tiff_uints(t, d, GTY_TIFF_SampleFormat, fmts,
-                            l->spp < 64 ? l->spp : 64);
+                            l->spp);
         l->fmt = got >= 1 ? (int)fmts[0] : GTY_TIFF_FMT_UINT;
     }
     /* Any width up to 32 when the samples are unsigned: a mask is one bit, a
@@ -861,12 +863,8 @@ static void band_scaling(gty_raster *r)
 {
     const gt_impl *im = r->impl;
 
-    r->scale = 1.0;
-    r->offset = 0.0;
-    if (im->band < GT_SCALED_BANDS) {
-        r->scale = im->scale[im->band];
-        r->offset = im->offset[im->band];
-    }
+    r->scale = im->scale[im->band];
+    r->offset = im->offset[im->band];
     r->scaled = r->scale != 1.0 || r->offset != 0.0;
 }
 
@@ -897,61 +895,13 @@ static int gt_select_band(gty_raster *r, int band)
     return 0;
 }
 
-/* The scale and offset GDAL keeps in its own tag.
- *
- * Tag 42112 is a scrap of XML, and the two items wanted look like
- *
- *     <Item name="SCALE" sample="0" role="scale">0.0001</Item>
- *     <Item name="OFFSET" sample="0" role="offset">-0.1</Item>
- *
- * `role` is what GDAL itself goes by and the name is decoration, so the
- * role is what is matched.  `sample` is the band, from zero.  Not an XML
- * parser: the tag is written by one program, in one shape, and the two
- * numbers are found by looking for that shape.  Anything that does not fit
- * it leaves the band as stored, which is what every file was before this.
- *
- * A scale of zero or one that is not a number is refused the same way.
- * Zero would flatten the band to its offset and say nothing. */
-static void read_scaling(gty_tiff *t, const gty_tiff_dir *d, gt_impl *im)
+static const char *gt_band_name(const gty_raster *r, int band)
 {
-    enum { XML_MAX = 1 << 16 };
-    char *xml, *p, *gt;
-    int   i;
-
-    for (i = 0; i < GT_SCALED_BANDS; i++) {
-        im->scale[i] = 1.0;
-        im->offset[i] = 0.0;
-    }
-    xml = malloc(XML_MAX);
-    if (!xml) return;
-    if (gty_tiff_string(t, d, GTY_TIFF_GdalMetadata, xml, XML_MAX) != 0) {
-        free(xml);
-        return;
-    }
-    for (p = xml; (p = strstr(p, "<Item")) != NULL; p = gt + 1) {
-        const char *s;
-        char       *end = NULL;
-        int         is_scale, band = 0;
-        double      v;
-
-        gt = strchr(p, '>');
-        if (!gt) break;
-        *gt = 0;
-        is_scale = strstr(p, "role=\"scale\"") != NULL;
-        if (!is_scale && !strstr(p, "role=\"offset\"")) continue;
-        s = strstr(p, "sample=\"");
-        if (s) band = atoi(s + 8);
-        if (band < 0 || band >= GT_SCALED_BANDS) continue;
-        v = strtod(gt + 1, &end);
-        if (end == gt + 1 || !(v - v == 0.0)) continue;
-        if (is_scale) { if (v != 0.0) im->scale[band] = v; }
-        else          im->offset[band] = v;
-    }
-    free(xml);
+    return ((const gt_impl *)r->impl)->name[band];
 }
 
 static const gty_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band,
-                                     NULL };
+                                     gt_band_name };
 
 /* ------------------------------------------------------------------ geo */
 
@@ -1161,6 +1111,48 @@ int gty_geokeys_crs(const gty_geokeys *g, char *crs, int crssz, gty_proj *p)
     return 0;
 }
 
+/* ArcGIS spells a system it has no code for as WKT inside a citation:
+   "ESRI PE String = PROJCS[...]".  Asked only when the keys describe nothing
+   that can be computed with, and then only a name is taken over from them. */
+static void crs_in_words(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
+{
+    char  s[4096], had[sizeof r->crs];
+    char *w, *end;
+
+    if (gty_tiff_string(t, d, GTY_TIFF_GeoAsciiParams, s, sizeof s) != 0)
+        return;
+    w = strstr(s, "PROJCS[");
+    if (!w) w = strstr(s, "GEOGCS[");
+    if (!w) return;
+    end = strchr(w, '|');
+    if (end) *end = 0;
+    memcpy(had, r->crs, sizeof had);
+    gty_flat_wkt(r, w);
+    if (had[0]) memcpy(r->crs, had, sizeof had);
+}
+
+/* What the heights are measured from.  Kept as a fact and not taken for the
+   unit of the samples, which is what GDAL does: a file with a compound system
+   may hold magnetics or a class number as easily as heights. */
+static void read_vertical(const geokeys *g, gty_meta **m)
+{
+    static const struct { int key; const char *name; } K[] = {
+        { 4096, "VerticalCSTypeGeoKey" }, { 4098, "VerticalDatumGeoKey" },
+        { 4099, "VerticalUnitsGeoKey" }
+    };
+    uint64_t v;
+    int      i;
+
+    for (i = 0; i < GTY_COUNT(K); i++) {
+        if (gk_short(g, K[i].key, &v) != 0 || v == 0 || v == 32767) continue;
+        gty_meta_addf(m, K[i].name, "EPSG:%llu%s", (unsigned long long)v,
+                      K[i].key != 4099 ? ""
+                          : v == 9001  ? ", meters"
+                          : v == 9002  ? ", feet"
+                          : v == 9003  ? ", US survey feet" : "");
+    }
+}
+
 static void read_crs(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
 {
     geokeys  g;
@@ -1178,6 +1170,259 @@ static void read_crs(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
         r->gt.a[3] -= 0.5 * (r->gt.a[4] + r->gt.a[5]);
     }
     r->has_proj = gty_geokeys_crs(&g, r->crs, (int)sizeof r->crs, &r->proj);
+    if (!r->has_proj) crs_in_words(t, d, r);
+}
+
+/* -------------------------------------------------- in the file's own words */
+
+/* Room for a description.  Values are cut far shorter than this, but a tag of
+   XML has to be read whole to be read at all. */
+#define MAX_TEXT (1 << 18)
+
+/* GeoAsciiParams is every string there is with a bar after each.  The keys
+   that index it say whose is whose. */
+static void read_citations(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
+{
+    static const struct { int key; const char *name; } K[] = {
+        { 1026, "GTCitationGeoKey" },  { 2049, "GeogCitationGeoKey" },
+        { 3073, "PCSCitationGeoKey" }, { 4097, "VerticalCitationGeoKey" }
+    };
+    gty_meta **m = &r->meta;
+    geokeys    g;
+    char       s[4096];
+    uint64_t   type;
+    int64_t    k;
+    size_t     len;
+    int        i;
+
+    if (gk_load(t, d, &g) != 0) return;
+    if (gk_short(&g, 1025, &type) == 0 && (type == 1 || type == 2))
+        gty_meta_add(m, "AREA_OR_POINT", type == 1 ? "Area" : "Point");
+    read_vertical(&g, m);
+    if (gty_tiff_string(t, d, GTY_TIFF_GeoAsciiParams, s, sizeof s) != 0)
+        return;
+    len = strlen(s);
+    for (k = 0; k < g.nkeys; k++) {
+        const uint64_t *e = g.keys + 4 + k * 4;
+
+        for (i = 0; i < GTY_COUNT(K); i++)
+            if ((int)e[0] == K[i].key && e[1] == GTY_TIFF_GeoAsciiParams &&
+                e[3] < len) {
+                size_t n = GTY_MIN((size_t)e[2], len - (size_t)e[3]);
+
+                while (n && s[e[3] + n - 1] == '|') n--;
+                gty_meta_addn(m, K[i].name, s + e[3], n);
+                /* A system with no code, made in a way this cannot compute,
+                   still has a name.  The first line of it: some writers go
+                   on to a whole definition. */
+                if (!r->crs[0] && K[i].key != 4097 &&
+                    strncmp(s + e[3], "unknown", 7) != 0 &&
+                    strncmp(s + e[3], "unnamed", 7) != 0)
+                    gty_utf8_copy(r->crs, sizeof r->crs, s + e[3],
+                                  GTY_MIN(n, strcspn(s + e[3], "\r\n")));
+            }
+    }
+}
+
+/* The descriptive tags, in tag order.  A few hundred bytes in most files, and
+   an XML document in some: a microscope's, or a government's. */
+static void read_text(gty_tiff *t, const gty_tiff_dir *d, gty_meta **m)
+{
+    static const struct { int tag; const char *name; } T[] = {
+        { 269, "DocumentName" }, { 270, "ImageDescription" }, { 271, "Make" },
+        { 272, "Model" },        { 285, "PageName" },   { 305, "Software" },
+        { 306, "DateTime" },     { 315, "Artist" },     { 316, "HostComputer" },
+        { 700, "XMP" },          { 33432, "Copyright" },
+        { 50909, "GEO_METADATA" }
+    };
+    char *s = gty_xmalloc(MAX_TEXT);
+    int   i;
+
+    for (i = 0; i < GTY_COUNT(T); i++) {
+        if (gty_tiff_string(t, d, T[i].tag, s, MAX_TEXT) != 0) continue;
+        if (s[strspn(s, " \t\r\n")] == '<') gty_meta_xml(m, s, strlen(s));
+        else                                gty_meta_add(m, T[i].name, s);
+    }
+    free(s);
+}
+
+/* What the samples are and how they stand.  Said only where it is not the
+   ordinary thing: one gray band, upright, at no particular resolution. */
+static void read_picture(gty_tiff *t, const gty_tiff_dir *d, gt_impl *im,
+                         gty_meta **m)
+{
+    static const struct { int kind; const char *said, *band[4]; } P[] = {
+        { 0, "white is zero",  { 0 } },
+        { 2, "RGB",            { "red", "green", "blue" } },
+        { 3, "a palette of colors, which is not used", { 0 } },
+        { 4, "a mask",         { 0 } },
+        { 5, "separated inks", { "cyan", "magenta", "yellow", "black" } },
+        { 6, "YCbCr",          { "Y", "Cb", "Cr" } },
+        { 8, "CIE L*a*b*",     { "L*", "a*", "b*" } }
+    };
+    static const struct { int tag; const char *name; } N[] = {
+        { 280, "MinSampleValue" },  { 281, "MaxSampleValue" },
+        { 282, "XResolution" },     { 283, "YResolution" },
+        { 340, "SMinSampleValue" }, { 341, "SMaxSampleValue" }
+    };
+    uint64_t v, extra[MAX_BANDS];
+    int64_t  n, k;
+    int      spp = im->lv[0].spp, i, b, inks = 1;
+
+    if (gty_tiff_uint(t, d, GTY_TIFF_PhotometricInterpretation, &v) == 0)
+        for (i = 0; i < GTY_COUNT(P); i++) {
+            const char *const *band = P[i].band;
+
+            if (v != (uint64_t)P[i].kind) continue;
+            gty_meta_add(m, "PhotometricInterpretation", P[i].said);
+            /* A JPEG's color differences are red, green and blue by the time
+               anybody sees a sample. */
+            if (im->lv[0].ycc) band = P[1].band;
+            for (b = 0; b < 4 && b < spp && band[b]; b++)
+                snprintf(im->name[b], sizeof im->name[b], "%s", band[b]);
+            inks = b;
+        }
+    /* What follows the color, of which a transparency is the only kind the
+       file can name. */
+    n = gty_tiff_uints(t, d, GTY_TIFF_ExtraSamples, extra, MAX_BANDS);
+    if (inks < 1) inks = 1;
+    for (k = 0; k < n && inks + k < spp; k++)
+        if (extra[k] == 1 || extra[k] == 2)
+            snprintf(im->name[inks + k], sizeof im->name[0], "alpha");
+    if (spp > 1 && !im->name[0][0] && im->name[1][0])
+        snprintf(im->name[0], sizeof im->name[0], "gray");
+
+    if (gty_tiff_uint(t, d, GTY_TIFF_Orientation, &v) == 0 && v > 1 && v <= 8)
+        gty_meta_addf(m, "Orientation", "%d, and drawn as stored", (int)v);
+    for (i = 0; i < GTY_COUNT(N); i++) {
+        double s[MAX_BANDS];
+        char   line[256];
+        int    at = 0;
+
+        n = gty_tiff_doubles(t, d, N[i].tag, s, spp);
+        for (k = 0; k < n && at < 200; k++)
+            at += snprintf(line + at, sizeof line - (size_t)at, "%s%.9g",
+                           k ? " " : "", s[k]);
+        /* One, per nothing, is what a writer puts when it has no idea. */
+        if (n < 1 || ((N[i].tag == 282 || N[i].tag == 283) && s[0] == 1.0))
+            continue;
+        gty_meta_add(m, N[i].name, line);
+        if (N[i].tag == 283 &&
+            gty_tiff_uint(t, d, GTY_TIFF_ResolutionUnit, &v) == 0)
+            gty_meta_add(m, "ResolutionUnit", v == 2 ? "inch"
+                                : v == 3 ? "centimeter" : "none");
+    }
+    /* A position that is there and cannot be used, which is otherwise a
+       raster drawn in pixels with nothing to say why. */
+    if (!gty_tiff_find(d, GTY_TIFF_ModelPixelScale) &&
+        !gty_tiff_find(d, GTY_TIFF_ModelTransformation) &&
+        gty_tiff_count(d, GTY_TIFF_ModelTiepoint) >= 6)
+        gty_meta_addf(m, "ModelTiepoint", "%llu ground control points, which "
+                      "are not applied -- gdalwarp makes a grid of them",
+                      (unsigned long long)
+                          (gty_tiff_count(d, GTY_TIFF_ModelTiepoint) / 6));
+    if (gty_tiff_find(d, GTY_TIFF_RPCCoefficient))
+        gty_meta_add(m, "RPCCoefficient", "a camera model, which is not "
+                     "applied -- gdalwarp -rpc makes a grid of it");
+}
+
+/* What GDAL keeps in its own tag, 42112, which is a scrap of XML:
+ *
+ *     <Item name="SCALE" sample="0" role="scale">0.0001</Item>
+ *     <Item name="OFFSET" sample="0" role="offset">-0.1</Item>
+ *     <Item name="UNITTYPE" sample="0" role="unittype">nT</Item>
+ *     <Item name="DESCRIPTION" sample="0" role="description">final</Item>
+ *     <Item name="SURVEYED">1968</Item>
+ *
+ * `role` is what GDAL itself goes by and the name is decoration, so the role
+ * is what is matched.  `sample` is the band, from zero.  The tag is gone over
+ * twice, because an item about a band is filed under the band's name and the
+ * name may come after it.
+ *
+ * GDAL escapes a value and then writes it out through something that escapes
+ * it again, so "K & Th" is in the file as "K &amp;amp; Th" and is decoded
+ * twice.  A value with a bare < in it after one was escaped once.
+ *
+ * A scale of zero or one that is not a number is refused, and leaves the
+ * band as stored.  Zero would flatten it to its offset and say nothing. */
+static void read_gdal(gty_tiff *t, const gty_tiff_dir *d, gt_impl *im,
+                      gty_meta **m)
+{
+    char *xml = gty_xmalloc(MAX_TEXT);
+    int   b, pass;
+
+    for (b = 0; b < MAX_BANDS; b++) {
+        im->scale[b] = 1.0;
+        im->offset[b] = 0.0;
+    }
+    if (gty_tiff_string(t, d, GTY_TIFF_GdalMetadata, xml, MAX_TEXT) != 0)
+        xml[0] = 0;
+    for (pass = 0; pass < 2; pass++) {
+        char    name[96] = "", role[16] = "", sample[16] = "";
+        char    v[GTY_META_MAXVALUE * 2] = "", once[sizeof v];
+        gty_xml x, again;
+        int     tok, in = 0;
+
+        gty_xml_init(&x, xml, strlen(xml));
+        while ((tok = gty_xml_next(&x)) != GTY_XML_END) {
+            char  *end = NULL;
+            char   key[192];
+            double num;
+
+            if (tok == GTY_XML_OPEN) {
+                in = gty_xml_is(&x, "Item");
+                v[0] = role[0] = 0;
+                if (!in) continue;
+                gty_xml_attr(&x, "role", role, sizeof role);
+                b = -1;
+                if (gty_xml_attr(&x, "sample", sample, sizeof sample)) {
+                    b = atoi(sample);
+                    if (b < 0 || b >= im->lv[0].spp) in = 0;
+                }
+                if (!gty_xml_attr(&x, "name", name, sizeof name)) in = 0;
+                continue;
+            }
+            if (!in) continue;
+            if (tok == GTY_XML_TEXT) { gty_xml_text(&x, v, sizeof v); continue; }
+            in = 0;
+            if (strchr(v, '&') && !strchr(v, '<')) {
+                memcpy(once, v, sizeof once);
+                v[0] = 0;
+                gty_xml_init(&again, once, strlen(once));
+                if (gty_xml_next(&again) == GTY_XML_TEXT)
+                    gty_xml_text(&again, v, sizeof v);
+            }
+            num = strtod(v, &end);
+            if (end == v || !isfinite(num)) num = NAN;
+            /* An item that names no band is about the first, as GDAL has it. */
+            if (!strcmp(role, "scale") || !strcmp(role, "offset")) {
+                if (b < 0) b = 0;
+                if (isnan(num)) continue;
+                if (role[0] == 'o') im->offset[b] = num;
+                else if (num != 0.0) im->scale[b] = num;
+            } else if (!strcmp(role, "unittype")) {
+                gty_meta_unit(m, b < 0 ? 0 : b, v);
+            } else if (!strcmp(role, "description")) {
+                const char *s = v + strspn(v, " \t\r\n");
+
+                if (*s) gty_utf8_copy_str(im->name[b < 0 ? 0 : b],
+                                          sizeof im->name[0], s);
+            } else if (!strcmp(role, "colorinterp")) {
+                if (b >= 0 && !im->name[b][0] && strcmp(v, "Undefined") != 0 &&
+                    strcmp(v, "Gray") != 0)
+                    gty_utf8_copy_str(im->name[b], sizeof im->name[0], v);
+            } else if (pass) {
+                if (b < 0 || im->lv[0].spp == 1)
+                    snprintf(key, sizeof key, "%s", name);
+                else if (im->name[b][0])
+                    snprintf(key, sizeof key, "%s/%s", im->name[b], name);
+                else
+                    snprintf(key, sizeof key, "band %d/%s", b + 1, name);
+                gty_meta_add(m, key, v);
+            }
+        }
+    }
+    free(xml);
 }
 
 /* -------------------------------------------------------------- overviews */
@@ -1354,10 +1599,14 @@ gty_raster *gty_geotiff_open(const char *path, char *err, int errsz)
     gty_raster_derive_levels(r, im->nlv);
 
     d0 = gty_tiff_dir_at(t, 0);
-    read_scaling(t, d0, im);
-    band_scaling(r);
+    /* Nothing below here fails, which is what lets it add to r->meta. */
+    read_text(t, d0, &r->meta);
+    read_picture(t, d0, im, &r->meta);
     read_geo(t, d0, r);
     read_crs(t, d0, r);
+    read_citations(t, d0, r);
+    read_gdal(t, d0, im, &r->meta);
+    band_scaling(r);
     if (gty_tiff_string(t, d0, GTY_TIFF_GdalNodata, nodata, sizeof nodata) == 0 &&
         nodata[0]) {
         char *end = NULL;

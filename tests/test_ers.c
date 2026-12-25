@@ -22,6 +22,7 @@
 
 #include "app/app.h"
 #include "data/ers.h"
+#include "data/meta.h"
 #include "data/raster.h"
 #include "geo/geo.h"
 #include "platform/platform.h"
@@ -980,8 +981,85 @@ static void test_ers_is_not_trusted_with_the_terminal(void)
     clean();
 }
 
+/* What the file said about itself, by key, or "" for nothing. */
+static const char *said(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static int unit_is(const gty_raster *r, int band, const char *want)
+{
+    const char *u = gty_meta_unit_of(r->meta, band);
+
+    return want ? u && strcmp(u, want) == 0 : u == NULL;
+}
+
+static void test_ers_words(void)
+{
+    gty_raster *r;
+    char        err[512] = { 0 };
+
+    gty_test_group("ers: what it says about itself");
+    put_header(HDRF,
+               "\tDescription\t= \"Flown at 60 m,\n\t\tleveled = twice\"\n"
+               "\tSenseDate\t= \"unclosed\n"
+               "\tSource\t= \"a = b\"\n"
+               "\tCoordinateSpace Begin\n\t\tRotation = 0:0:0.0\n"
+               "\t\tUnits = \"FEET\"\n\tCoordinateSpace End\n",
+               "IEEE4ByteReal", 6, 4, 2, "LSBFirst",
+               "\t\tNullCellValue = -9\n"
+               "\t\tRegionInfo Begin\n\t\t\tRegionName = \"All\"\n"
+               "\t\t\tSubRegion\t= {\n\t\t\t\t0 0\n\t\t\t\t6 4\n\t\t\t}\n"
+               "\t\tRegionInfo End\n"
+               "\t\tBandId Begin\n\t\t\tUnits = \"cps\"\n\t\tBandId End\n"
+               "\t\tBandId Begin\n\t\t\tValue = \"Thorium, equivalent, in the ground\"\n"
+               "\t\t\tWidth = 0.4\n\t\t\tUnits = \"ppm\"\n\t\tBandId End\n");
+    put_data(BASE, "IEEE4ByteReal", 0, 6, 4, 2, 0);
+    r = gty_raster_open(HDRF, err, sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
+    check_samples(r, 6, 4, 2);
+    CHECK(strcmp(said(r, "Description"),
+                 "Flown at 60 m, leveled = twice") == 0);
+    /* A quote never closed costs its own line and no other. */
+    CHECK(strstr(said(r, "SenseDate"), "unclosed") != NULL);
+    CHECK(strcmp(said(r, "Source"), "a = b") == 0);
+    CHECK(strcmp(said(r, "CoordinateSpace.Units"), "FEET") == 0);
+    CHECK(!said(r, "CoordinateSpace.Rotation")[0]);
+    CHECK(strcmp(said(r, "RasterInfo.RegionInfo.RegionName"), "All") == 0);
+    CHECK(!said(r, "RasterInfo.RegionInfo.SubRegion")[0]);
+    CHECK(!said(r, "RasterInfo.NullCellValue")[0]);     /* shown already */
+    /* The first band has a unit and no name, and the name that comes
+       second is the second band's. */
+    CHECK(gty_raster_band_name(r, 0) == NULL ||
+          !gty_raster_band_name(r, 0)[0]);
+    CHECK(gty_raster_band_name(r, 1) &&
+          strcmp(gty_raster_band_name(r, 1),
+                 "Thorium, equivalent, in the ground") == 0);
+    CHECK(unit_is(r, 0, "cps"));
+    CHECK(unit_is(r, 1, "ppm"));
+    CHECK(strcmp(said(r, "Thorium, equivalent, in the ground/Width"),
+                 "0.4") == 0);
+    gty_raster_close(r);
+
+    put_header(HDRF, "\tCoordinateSpace Begin\n\t\tRotation = 12:30:0\n"
+                     "\tCoordinateSpace End\n",
+               "IEEE4ByteReal", 6, 4, 2, "LSBFirst", NULL);
+    r = gty_raster_open(HDRF, err, sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
+    CHECK(strcmp(said(r, "CoordinateSpace.Rotation"),
+                 "12:30:0, which is not applied") == 0);
+    gty_raster_close(r);
+    clean();
+}
+
 void gty_tests_ers(void)
 {
+    test_ers_words();
     test_ers_is_not_trusted_with_the_terminal();
     test_ers_detection();
     test_ers_reads();

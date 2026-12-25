@@ -5,6 +5,7 @@ tables live in a tag, the components may be luma and color differences, and
 a transparency mask sits between the image and its overviews.
 """
 SOURCE = 'src/data/geotiff.c'
+SUITE = 'jpeg tiff'
 MUTATIONS = [
     ('the tables in the tag not handed to the decoder',
      '            int rc = gty_jpeg_decode(l->jtab, l->njtab, stored, (size_t)n,',

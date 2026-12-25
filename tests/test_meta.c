@@ -64,6 +64,8 @@ static void test_one_line(void)
     SAYS(m, "c?]", "z");
     gty_meta_add(&m, "d", "<DIV STYLE=\"x\"><P>Grid</P><P>of</P></DIV> a < b <3");
     SAYS(m, "d", "Grid of a < b <3");
+    gty_meta_add(&m, "d3", "1968 & 1969 <late>");
+    SAYS(m, "d3", "1968 & 1969 <late>");
     gty_meta_add(&m, "d2", "2 < 3 and 5 > 4");
     SAYS(m, "d2", "2 < 3 and 5 > 4");
     gty_meta_addn(&m, "e", "12345678", 3);
@@ -162,7 +164,7 @@ static void test_xml(void)
     SAYS(m, "GRID::CELL", "50");
     SAYS(m, "c/d/e/f", "deep");
     SAYS(m, "SENSOR", "spectrometer");
-    SAYS(m, "WHEN", "1974");
+    SAYS(m, "WHEN", "1974 <spring>");
     SAYS(m, "process", "user=crew date=1974-05-01");
     CHECK(gty_meta_count(m) == 7);
     gty_meta_free(m);
@@ -174,6 +176,28 @@ static void test_xml(void)
     SAYS(m, "size", "50");
     CHECK(strcmp(gty_meta_value(m, 1), "unit=m") == 0);
     gty_meta_free(m);
+
+    /* GDAL's companion: units to their bands, no histogram. */
+    {
+        static const char PAM[] =
+            "<PAMDataset><PAMRasterBand band=\"1\"><UnitType>nT</UnitType>"
+            "<Metadata><MDI key=\"STATISTICS_MEAN\">4</MDI></Metadata>"
+            "</PAMRasterBand><PAMRasterBand band=\"2\"><Histograms><HistItem>"
+            "<HistMin>0</HistMin><HistCounts>1|2|3</HistCounts></HistItem>"
+            "</Histograms><UnitType>ppm</UnitType><Metadata>"
+            "<MDI key=\"STATISTICS_MEAN\">5</MDI></Metadata></PAMRasterBand>"
+            "<UnitType>9</UnitType></PAMDataset>";
+
+        m = NULL;
+        gty_meta_xml(&m, PAM, sizeof PAM - 1);
+        SAYS(m, "STATISTICS_MEAN", "4");
+        SAYS(m, "band 2/STATISTICS_MEAN", "5");
+        SAYS(m, "UnitType", "9");
+        CHECK(gty_meta_count(m) == 3);
+        CHECK(gty_meta_unit_of(m, 0) && strcmp(gty_meta_unit_of(m, 0), "nT") == 0);
+        CHECK(gty_meta_unit_of(m, 1) && strcmp(gty_meta_unit_of(m, 1), "ppm") == 0);
+        gty_meta_free(m);
+    }
 
     /* Cut anywhere, it says what it had got to and does not fall over. */
     for (i = 0; i < sizeof ISO; i++) {

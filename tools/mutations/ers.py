@@ -1,4 +1,5 @@
 SOURCE = 'src/data/ers.c'
+SUITE = 'ers'
 MUTATIONS = [
     ('a zero cell size taken as a georeference',
      '    if (!(xdim > 0.0) || !(ydim > 0.0)) return;\n',
@@ -26,4 +27,19 @@ MUTATIONS = [
     ('the registration cell not walked back to the corner',
      'r->gt.a[0] = x0 - cx * xdim;',
      'r->gt.a[0] = x0;'),
+    ('a value ended by its line',
+     'if (stop && stop > end) end = stop;',
+     '(void)stop;'),
+    ('an unclosed quote closed by the next key\'s opening one',
+     "    return *s == '\\n' || *s == 0 ? q + 1 : NULL;",
+     '    return q + 1;'),
+    ('a band known by its name, so one without shifts the rest',
+     'h->band[bands - 1] = val;\n                h->nbandnames = bands;',
+     'h->band[h->nbandnames++] = val;'),
+    ('a band\'s unit given to the band after',
+     'gty_meta_unit(&r->meta, e->band, e->val);',
+     'gty_meta_unit(&r->meta, e->band + 1, e->val);'),
+    ('a rotation that is not applied, and not mentioned',
+     'if (dms2dec(e->val) != 0.0)',
+     'if (dms2dec(e->val) > 360.0)'),
 ]

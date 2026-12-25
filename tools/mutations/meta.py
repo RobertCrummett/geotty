@@ -2,10 +2,16 @@
 SOURCE = 'src/data/meta.c'
 SUITE = 'meta'
 MUTATIONS = [
+    ('text in angle brackets taken for a tag', 'if (marked && *s', 'if (*s'),
+    ('a histogram listed', 'if (d > 0 && at[d - 1].done) e->done = 1;', ''),
+    ('a band\'s number outliving the band',
+     'band = 0;                      /* its number has been used */', ';'),
+    ('the second band\'s mean given as the first\'s', 'if (band > 1) {',
+     'if (0) {'),
     ('an escape sequence let through to the terminal',
      '    gty_text_scrub(out, strlen(out));\n', ''),
     ('markup left in the text',
-     "if (*s == '<' && (t = past_tag(s, end)) != NULL) {", 'if (0) {'),
+     "if (marked && *s == '<' && (t = past_tag(s, end)) != NULL) {", 'if (0) {'),
     ('"a < b" taken for a tag',
      "if (q >= end || !isalpha((unsigned char)*q)) return NULL;",
      'if (q >= end) return NULL;'),

@@ -6,9 +6,10 @@ Both leave a grid that opens, pans and reads values perfectly well, so
 nothing but a check on the name itself notices.
 """
 SOURCE = 'src/data/grd.c'
+SUITE = 'grd'
 MUTATIONS = [
     ('the companion never consulted',
-     '    gi_crs(path, r->crs, sizeof r->crs);',
+     '            gi_crs(gi, gn, r->crs, sizeof r->crs);',
      ''),
 
     ('the count skipped, so the name starts four bytes early',
